@@ -39,6 +39,13 @@ const html = `<!DOCTYPE html>
     </div>
   </div>
   <p id="hit-points">71 (8d8+32)</p>
+  <div class="scores">
+    <div class="scores-dexterity">
+      <h4>DEX</h4>
+      <p id="dexpts">14 (+2)</p>
+    </div>
+  </div>
+  <p id="initiative"></p>
 </div>
 </body></html>`;
 
@@ -68,5 +75,11 @@ assert(totals[0].getAttribute("data-types") === "bludgeoning|psychic", "total ty
 assert(root.querySelectorAll(".property-block")[1].querySelectorAll("[data-roll=\"total\"]").length === 0, "no total on or-chain");
 assert(root.querySelector("#hit-points").querySelector("[data-roll=\"total\"]") === null, "no total on HP");
 assert(root.querySelector("#hit-points .dice-roll").getAttribute("data-label") === "HP", "HP dice labeled");
+
+const initBtn = root.querySelector("#initiative .dice-roll");
+assert(initBtn, "initiative button");
+assert(initBtn.getAttribute("data-mod") === "2", "initiative mod");
+assert(initBtn.getAttribute("data-label") === "Initiative", "initiative label");
+assert(root.querySelector("#initiative").textContent.indexOf("(12)") >= 0, "initiative score");
 
 console.log("decorate tests passed");

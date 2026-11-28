@@ -900,6 +900,26 @@ var DiceRoller = {
         }, this);
     },
 
+    decorateInitiative: function (root) {
+        var initEl = root.querySelector("#initiative");
+        if (!initEl) return;
+        var dexEl = root.querySelector("#dexpts");
+        var dexBtn = dexEl && dexEl.querySelector(".dice-roll[data-roll=\"d20\"]");
+        if (!dexBtn) return;
+        var mod = parseInt(dexBtn.getAttribute("data-mod"), 10);
+        if (isNaN(mod)) return;
+        var score = 10 + mod;
+        var modText = mod >= 0 ? "+" + mod : String(mod);
+        initEl.textContent = "";
+        initEl.appendChild(this.createDiceButton(modText, {
+            "data-roll": "d20",
+            "data-mod": String(mod),
+            "data-label": "Initiative",
+            "title": "Roll d20" + (mod >= 0 ? " + " + mod : " - " + (-mod))
+        }));
+        initEl.appendChild(document.createTextNode(" (" + score + ")"));
+    },
+
     labelHpDice: function (root) {
         var hpEl = root.querySelector("#hit-points");
         if (!hpEl) return;
@@ -922,6 +942,7 @@ var DiceRoller = {
 
         this.decorateDiceExpressions(root);
         this.decorateAbilityModifiers(root);
+        this.decorateInitiative(root);
         this.labelHpDice(root);
         this.decorateRecharge(root);
         this.decorateDamageTotals(root);

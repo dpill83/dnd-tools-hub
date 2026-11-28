@@ -86,9 +86,13 @@
                                 <h4>Hit Points</h4>
                                 <p id="hit-points"></p>
                             </div> <!-- property line -->
-                            <div class="property-line last">
+                            <div class="property-line">
                                 <h4>Speed</h4>
                                 <p id="speed"></p>
+                            </div> <!-- property line -->
+                            <div id="initiative-line" class="property-line last">
+                                <h4>Initiative</h4>
+                                <p id="initiative"></p>
                             </div> <!-- property line -->
                             <svg height="5" width="100%" class="tapered-rule">
                                 <polyline points="0,0 400,2.5 0,5"></polyline>
@@ -615,7 +619,7 @@
                         onclick="InputFunctions.AddCommonAbilityInput()">Use Preset</button>
                 </div>
                 <div>
-                    <label for="format-helper-checkbox">Show Formatting Help: <input type="checkbox"
+                    <label for="format-helper-checkbox">Show Formatting &amp; Roll Help: <input type="checkbox"
                             id="format-helper-checkbox" onclick="FormFunctions.ShowHideFormatHelper()"></label>
                 </div>
                 <div id="format-helper" style="text-align: left; padding: 0 2rem;">
@@ -631,6 +635,15 @@
                     </div>
                     <div><b>[WIS SAVE]</b>: Calculates the save DC vs the monster's wisdom.</div>
                     <div><b>[3D6 + 1], [STR ATK - 2], [WIS SAVE + 3]</b>: Adds a modifier to the given values.</div>
+                    <br>
+                    <div><b>Clickable rolls</b> appear after you add the trait and click Update Statblock.</div>
+                    <div>Attack: write <b>[STR ATK] to hit</b>, or <b>Attack Roll: [STR ATK]</b>. Click the bonus to roll a d20.</div>
+                    <div>Damage: <b>[STR 2D6]</b> renders as <b>7 (2d6 + 3)</b>. Click the dice in parentheses. Dice written without parentheses do not roll.</div>
+                    <div>Two damage rolls joined by the word <b>plus</b> also get a <b>total</b> button that rolls both.</div>
+                    <div>Recharge: put <b>Recharge 5–6</b> or <b>Recharge 6</b> in the name. “Recharges after a rest” stays plain text.</div>
+                    <br>
+                    <div>Example name: <b>Claw (Recharge 5–6)</b></div>
+                    <div>Example text: Melee Weapon Attack: [STR ATK] to hit, reach 5 ft., one target. Hit: [STR 2D6] slashing damage plus [1D6] fire damage.</div>
                     <br>
                 </div>
                 <div style="text-align: left; min-height: 5rem;">
