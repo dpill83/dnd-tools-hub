@@ -45,7 +45,7 @@ const html = `<!DOCTYPE html>
       <p id="dexpts">14 (+2)</p>
     </div>
   </div>
-  <p id="initiative"></p>
+  <p id="initiative">+5 (15)</p>
 </div>
 </body></html>`;
 
@@ -78,8 +78,8 @@ assert(root.querySelector("#hit-points .dice-roll").getAttribute("data-label") =
 
 const initBtn = root.querySelector("#initiative .dice-roll");
 assert(initBtn, "initiative button");
-assert(initBtn.getAttribute("data-mod") === "2", "initiative mod");
+assert(initBtn.getAttribute("data-mod") === "5", "initiative mod");
 assert(initBtn.getAttribute("data-label") === "Initiative", "initiative label");
-assert(root.querySelector("#initiative").textContent.indexOf("(12)") >= 0, "initiative score");
+assert(root.querySelector("#initiative").textContent.indexOf("(15)") >= 0, "initiative score");
 
 console.log("decorate tests passed");

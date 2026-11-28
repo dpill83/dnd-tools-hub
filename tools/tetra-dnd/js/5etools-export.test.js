@@ -46,6 +46,7 @@ const base = {
     name: "Aarakocra Aeromancer", source: "XMM", size: ["M"], type: "elemental",
     alignment: ["N"], ac: [16], hp: {average: 66, formula: "12d8 + 12"},
     speed: {walk: 20, fly: 50}, str: 10, dex: 16, con: 12, int: 13, wis: 17, cha: 12,
+    initiative: {proficiency: 1},
     save: {dex: "+5", wis: "+5"}, skill: {arcana: "+3", perception: "+7"},
     passive: 17, languages: ["Aarakocra", "Primordial (Auran)"], cr: "4",
     spellcasting: [{name: "Spellcasting", displayAs: "action", headerEntries: ["Casts spells."], will: ["Gust of Wind"]}],
@@ -64,6 +65,7 @@ const base = {
     assert.equal(converted.sourceSaveBonuses.dex, 5);
     assert.equal(converted.sourceSkillBonuses.perception, 7);
     assert.equal(converted.sourcePassivePerception, 17);
+    assert.equal(converted.initiativeBonus, 5);
     assert.equal(converted.actions.length, 2);
     assert.equal(success.alerts.length, 0);
 

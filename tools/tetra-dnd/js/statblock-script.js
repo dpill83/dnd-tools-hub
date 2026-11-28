@@ -37,6 +37,7 @@ var mon = {
     cr: 1,
     customCr: "",
     customProf: 2,
+    initiativeBonus: null,
     isLegendary: false,
     legendariesDescription: "",
     isLair: false,
@@ -148,6 +149,8 @@ function UpdateBlockFromVariables(moveSeparationPoint) {
         mon.sourceSaveBonuses = {};
         mon.sourceSkillBonuses = {};
         mon.sourcePassivePerception = null;
+        mon.initiativeBonus = null;
+        $("#initiative-bonus-input").val("");
     }
 
     if (moveSeparationPoint !== undefined && moveSeparationPoint !== 0)
@@ -427,6 +430,9 @@ function UpdateStatblock(moveSeparationPoint) {
     // Speed
     $("#speed").html(StringFunctions.FormatString(StringFunctions.RemoveHtmlTags(StringFunctions.GetSpeed())));
 
+    // Initiative
+    $("#initiative").html(StringFunctions.RemoveHtmlTags(StringFunctions.GetInitiativeDisplay()));
+
     // Stats
     let setPts = (id, pts) =>
         $(id).html(pts + " (" + StringFunctions.RemoveHtmlTags(StringFunctions.BonusFormat(MathFunctions.PointsToBonus(pts))) + ")");
@@ -691,6 +697,7 @@ function BuildMarkdown(isV3Markdown) {
         PrintMarkdownProperty(isV3Markdown, "Armor Class", StringFunctions.FormatString(StringFunctions.GetArmorData())),
         PrintMarkdownProperty(isV3Markdown, "Hit Points", StringFunctions.GetHP()), 
         PrintMarkdownProperty(isV3Markdown, "Speed", StringFunctions.GetSpeed()),
+        PrintMarkdownProperty(isV3Markdown, "Initiative", StringFunctions.GetInitiativeDisplay()),
         `___`);
     AddMarkdownAttributesTable(markdownLines);
     markdownLines.push("___");
@@ -865,6 +872,11 @@ var FormFunctions = {
         this.SetStatForm("int", mon.intPoints);
         this.SetStatForm("wis", mon.wisPoints);
         this.SetStatForm("cha", mon.chaPoints);
+        if (typeof mon.initiativeBonus === "number" && !isNaN(mon.initiativeBonus))
+            $("#initiative-bonus-input").val(mon.initiativeBonus);
+        else
+            $("#initiative-bonus-input").val("");
+        this.UpdateInitiativeHint();
 
         // Senses
         $("#blindsight-input").val(mon.blindsight);
@@ -1018,6 +1030,17 @@ var FormFunctions = {
     // Set the ability bonus given ability scores
     ChangeBonus: function (stat) {
         $("#" + stat + "bonus").html(StringFunctions.RemoveHtmlTags(StringFunctions.BonusFormat(MathFunctions.PointsToBonus($("#" + stat + "-input").val()))));
+        if (stat === "dex") {
+            mon.dexPoints = $("#dex-input").val();
+            this.UpdateInitiativeHint();
+        }
+    },
+
+    UpdateInitiativeHint: function () {
+        var hint = document.getElementById("initiative-bonus-auto");
+        if (!hint) return;
+        var bonus = MathFunctions.GetInitiativeBonusAuto();
+        hint.textContent = "Auto " + StringFunctions.BonusFormat(bonus) + " (" + (10 + bonus) + ")";
     },
 
     // Set the proficiency bonus based on the monster's CR
@@ -1033,6 +1056,7 @@ var FormFunctions = {
             $("#prof-bonus").html("(Proficiency Bonus: +" + StringFunctions.RemoveHtmlTags(CrFunctions.GetProf()) + ")");
             $("#custom-cr").hide();
         }
+        this.UpdateInitiativeHint();
     },
 
     // For setting the column radio buttons based on saved data
@@ -1348,7 +1372,20 @@ function normalizeOpen5eV2Creature(raw) {
         lair_actions: null,
         lair_desc: null,
         regional_actions: null,
-        regional_desc: null
+        regional_desc: null,
+        initiative_bonus: (function () {
+            if (raw.initiative_bonus != null && isFinite(Number(raw.initiative_bonus)))
+                return Number(raw.initiative_bonus);
+            if (typeof raw.initiative === "number" && isFinite(raw.initiative))
+                return Number(raw.initiative);
+            if (raw.initiative && typeof raw.initiative === "object") {
+                if (raw.initiative.modifier != null && isFinite(Number(raw.initiative.modifier)))
+                    return Number(raw.initiative.modifier);
+                if (raw.initiative.bonus != null && isFinite(Number(raw.initiative.bonus)))
+                    return Number(raw.initiative.bonus);
+            }
+            return null;
+        })()
     };
 }
 
@@ -1595,6 +1632,14 @@ var GetVariablesFunctions = {
         mon.wisPoints = $("#wis-input").val();
         mon.chaPoints = $("#cha-input").val();
 
+        var initRaw = $("#initiative-bonus-input").val();
+        if (initRaw == null || String(initRaw).trim() === "")
+            mon.initiativeBonus = null;
+        else {
+            var initNum = parseInt(initRaw, 10);
+            mon.initiativeBonus = isNaN(initNum) ? null : initNum;
+        }
+
         // Senses
         mon.blindsight = $("#blindsight-input").val();
         mon.blind = $("#blindness-input").prop("checked");
@@ -1659,6 +1704,11 @@ var GetVariablesFunctions = {
         mon.intPoints = preset.intelligence;
         mon.wisPoints = preset.wisdom;
         mon.chaPoints = preset.charisma;
+        mon.initiativeBonus = (typeof preset.initiativeBonus === "number" && !isNaN(preset.initiativeBonus))
+            ? preset.initiativeBonus
+            : (typeof preset.initiative_bonus === "number" && !isNaN(preset.initiative_bonus))
+                ? preset.initiative_bonus
+                : null;
 
         // CR
         mon.cr = preset.challenge_rating;
@@ -2409,6 +2459,11 @@ var StringFunctions = {
         if (typeof (string) != "string")
             return string;
         return StringFunctions.StringReplaceAll(string, '<', "&lt;")
+    },
+
+    GetInitiativeDisplay: function () {
+        var bonus = MathFunctions.GetInitiativeBonus();
+        return this.BonusFormat(bonus) + " (" + (10 + bonus) + ")";
     }
 }
 
@@ -2431,6 +2486,21 @@ var MathFunctions = {
             if (armorNameCheck == "other") return "other";
         }
         return 10 + dexBonus + mon.shieldBonus;
+    },
+
+    GetInitiativeBonusAuto: function () {
+        var dex = this.PointsToBonus(Number(mon.dexPoints));
+        var edition = (typeof MonsterPresets !== "undefined" && MonsterPresets.getEdition)
+            ? MonsterPresets.getEdition() : "2024";
+        if (edition === "2024")
+            return dex + Number(CrFunctions.GetProf() || 0);
+        return dex;
+    },
+
+    GetInitiativeBonus: function () {
+        if (typeof mon.initiativeBonus === "number" && !isNaN(mon.initiativeBonus))
+            return mon.initiativeBonus;
+        return this.GetInitiativeBonusAuto();
     },
 }
 

@@ -93,6 +93,25 @@
         return value.map(it => ALIGN[it] || it).join(" ");
     }
 
+    function dexMod(score) {
+        return Math.floor(Number(score) / 2) - 5;
+    }
+
+    function convertInitiative(mon, prof) {
+        const dex = dexMod(mon.dex);
+        const init = mon.initiative;
+        if (typeof init === "number" && Number.isFinite(init)) return init;
+        let proficiencyMult = 0;
+        let extra = 0;
+        if (init && typeof init === "object") {
+            proficiencyMult = Number(init.proficiency) || 0;
+            extra = Number(init.bonus) || 0;
+        } else if (mon.source === "XMM") {
+            proficiencyMult = 1;
+        }
+        return dex + proficiencyMult * prof + extra;
+    }
+
     function crNumber(cr) {
         const value = typeof cr === "object" ? cr.cr : cr;
         if (typeof value === "number") return value;
@@ -157,7 +176,7 @@
             strPoints: Number(mon.str), dexPoints: Number(mon.dex), conPoints: Number(mon.con),
             intPoints: Number(mon.int), wisPoints: Number(mon.wis), chaPoints: Number(mon.cha),
             blindsight: 0, blind: false, darkvision: 0, tremorsense: 0, truesight: 0, telepathy: 0,
-            cr, customCr: "", customProf: prof,
+            cr, customCr: "", customProf: prof, initiativeBonus: convertInitiative(mon, prof),
             isLegendary: false, legendariesDescription: "", isLair: false, lairDescription: "",
             lairDescriptionEnd: "", isMythic: false, mythicDescription: "", isRegional: false,
             regionalDescription: "", regionalDescriptionEnd: "", properties: [],

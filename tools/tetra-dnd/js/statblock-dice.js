@@ -903,21 +903,24 @@ var DiceRoller = {
     decorateInitiative: function (root) {
         var initEl = root.querySelector("#initiative");
         if (!initEl) return;
-        var dexEl = root.querySelector("#dexpts");
-        var dexBtn = dexEl && dexEl.querySelector(".dice-roll[data-roll=\"d20\"]");
-        if (!dexBtn) return;
-        var mod = parseInt(dexBtn.getAttribute("data-mod"), 10);
-        if (isNaN(mod)) return;
-        var score = 10 + mod;
-        var modText = mod >= 0 ? "+" + mod : String(mod);
-        initEl.textContent = "";
-        initEl.appendChild(this.createDiceButton(modText, {
-            "data-roll": "d20",
-            "data-mod": String(mod),
-            "data-label": "Initiative",
-            "title": "Roll d20" + (mod >= 0 ? " + " + mod : " - " + (-mod))
-        }));
-        initEl.appendChild(document.createTextNode(" (" + score + ")"));
+        var nodes = this.collectTextNodes(initEl);
+        nodes.forEach(function (node) {
+            if (this.isInsideDiceRoll(node)) return;
+            this.wrapRegexMatches(node, /^([+-]\d+)/, function (match, parts) {
+                var mod = parseInt(match[1], 10);
+                parts.push({
+                    type: "button",
+                    text: match[1],
+                    attrs: {
+                        "data-roll": "d20",
+                        "data-mod": String(mod),
+                        "data-label": "Initiative",
+                        "title": "Roll d20" + (mod >= 0 ? " + " + mod : " - " + (-mod))
+                    }
+                });
+                return true;
+            });
+        }, this);
     },
 
     labelHpDice: function (root) {

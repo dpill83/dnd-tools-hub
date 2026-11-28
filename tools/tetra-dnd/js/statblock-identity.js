@@ -38,7 +38,7 @@
             customHP: false, customSpeed: false, hpText: "4 (1d8)", speedDesc: "30 ft.",
             strPoints: 10, dexPoints: 10, conPoints: 10, intPoints: 10, wisPoints: 10, chaPoints: 10,
             blindsight: 0, blind: false, darkvision: 0, tremorsense: 0, truesight: 0, telepathy: 0,
-            cr: 1, customCr: "", customProf: 2, isLegendary: false, legendariesDescription: "",
+            cr: 1, customCr: "", customProf: 2, initiativeBonus: null, isLegendary: false, legendariesDescription: "",
             isLair: false, lairDescription: "", lairDescriptionEnd: "", isMythic: false, mythicDescription: "",
             isRegional: false, regionalDescription: "", regionalDescriptionEnd: "",
             properties: [], abilities: [], actions: [], bonusActions: [], reactions: [],
