@@ -695,9 +695,9 @@ function BuildMarkdown(isV3Markdown) {
         `*${StringFunctions.StringCapitalize(mon.size)} ${mon.type}${mon.tag != "" ? ` (${mon.tag})`  : ""}, ${mon.alignment}*`,
         `___`,
         PrintMarkdownProperty(isV3Markdown, "Armor Class", StringFunctions.FormatString(StringFunctions.GetArmorData())),
+        PrintMarkdownProperty(isV3Markdown, "Initiative", StringFunctions.GetInitiativeDisplay()),
         PrintMarkdownProperty(isV3Markdown, "Hit Points", StringFunctions.GetHP()), 
         PrintMarkdownProperty(isV3Markdown, "Speed", StringFunctions.GetSpeed()),
-        PrintMarkdownProperty(isV3Markdown, "Initiative", StringFunctions.GetInitiativeDisplay()),
         `___`);
     AddMarkdownAttributesTable(markdownLines);
     markdownLines.push("___");
