@@ -282,6 +282,18 @@ th.sort-desc::after { content: '▼'; }
   margin: 0.35rem 0 0;
   line-height: 1.35;
 }
+.reward-hint { color: var(--text); }
+.reward-field-error {
+  color: #ff8a65;
+  font-size: 0.85rem;
+  margin: 0.25rem 0 0;
+}
+.modal-field [aria-invalid="true"] { border-color: #ff8a65; }
+.modal-actions .status {
+  flex-basis: 100%;
+  margin: 0;
+}
+.modal-actions .status:empty { display: none; }
 .modal-preview-wrap {
   margin-top: 0.5rem;
   min-height: 3rem;
@@ -459,7 +471,7 @@ th.sort-desc::after { content: '▼'; }
           <div class="add-modal-col">
             <div class="modal-field">
               <label for="add-name">Name</label>
-              <input type="text" id="add-name" required autocomplete="off" placeholder="Item name">
+              <input type="text" id="add-name" data-reward-field="name" required autocomplete="off" placeholder="Item name">
             </div>
             <div class="modal-field">
               <span class="label-like">Picture (optional)</span>
@@ -473,19 +485,20 @@ th.sort-desc::after { content: '▼'; }
             </div>
             <div class="modal-field">
               <label for="add-rarity">Rarity</label>
-              <select id="add-rarity"></select>
+              <select id="add-rarity" data-reward-field="rarity"></select>
             </div>
             <div class="modal-field">
               <label for="add-category">Category</label>
-              <select id="add-category"></select>
+              <select id="add-category" data-reward-field="category"></select>
             </div>
             <div class="modal-field">
               <label for="add-reward-type">Reward type</label>
               <select id="add-reward-type"></select>
             </div>
             <div class="modal-field">
-              <label for="add-base-form">Concrete physical form</label>
-              <input id="add-base-form" placeholder="e.g. +2 longsword">
+              <label for="add-base-form">Item form</label>
+              <input type="text" id="add-base-form" data-reward-field="concreteBaseForm" aria-describedby="add-base-form-hint" placeholder="e.g. Breastplate">
+              <p id="add-base-form-hint" class="modal-hint reward-hint">The exact kind of item, such as breastplate, chain mail, or longsword.</p>
             </div>
             <div class="modal-field">
               <label for="add-value">Value (gp)</label>
@@ -511,19 +524,20 @@ th.sort-desc::after { content: '▼'; }
             </div>
             <div class="modal-field">
               <label for="add-rules">Rules text</label>
-              <textarea id="add-rules" rows="4"></textarea>
+              <textarea id="add-rules" rows="4" data-reward-field="rulesText" aria-describedby="add-rules-hint"></textarea>
+              <p id="add-rules-hint" class="modal-hint reward-hint">What the item does in play. You can copy the rules from Description if they’re already there.</p>
             </div>
             <div class="modal-field">
               <label for="add-attunement">Attunement</label>
-              <select id="add-attunement">
+              <select id="add-attunement" data-reward-field="attunement">
                 <option value="">Unreviewed</option>
                 <option value="no">Not required</option>
                 <option value="yes">Required</option>
               </select>
             </div>
             <div class="modal-field">
-              <label for="add-attunement-prerequisite">Attunement prerequisite</label>
-              <input id="add-attunement-prerequisite" placeholder="Optional, e.g. a Spellcaster">
+              <label for="add-attunement-prerequisite">Attunement prerequisite (optional)</label>
+              <input type="text" id="add-attunement-prerequisite" data-reward-field="attunementPrerequisite" placeholder="e.g. Spellcaster">
             </div>
             <div class="modal-field">
               <label for="add-reveal">Special reveal conditions</label>
@@ -1173,8 +1187,30 @@ import {
     $('add-attunement').value = item.attunement ? (item.attunement.required ? 'yes' : 'no') : '';
     $('add-attunement-prerequisite').value = item.attunement?.prerequisite ?? '';
     $('add-reveal').value = item.specialRevealConditions ?? '';
+    showRewardFieldErrors();
     $('add-item-error').textContent = '';
     updatePrerequisiteInput();
+  }
+
+  function showRewardFieldErrors(messages = {}) {
+    var firstInvalid;
+    $('add-item-form').querySelectorAll('[data-reward-field]').forEach(function (field) {
+      var errorId = field.id + '-error';
+      $(errorId)?.remove();
+      field.removeAttribute('aria-invalid');
+      field.removeAttribute('aria-errormessage');
+      var message = messages[field.dataset.rewardField];
+      if (!message) return;
+      var error = document.createElement('p');
+      error.id = errorId;
+      error.className = 'reward-field-error';
+      error.textContent = message;
+      field.after(error);
+      field.setAttribute('aria-invalid', 'true');
+      field.setAttribute('aria-errormessage', errorId);
+      firstInvalid ??= field;
+    });
+    return firstInvalid;
   }
 
   function updatePrerequisiteInput() {
@@ -1441,8 +1477,10 @@ import {
     else delete candidate.icon;
 
     var result = normalizeLootItem(candidate);
+    var firstInvalid = showRewardFieldErrors(result.fieldErrors);
     if (result.errors) {
-      $('add-item-error').textContent = result.errors.join('. ');
+      $('add-item-error').textContent = firstInvalid ? 'Check the highlighted fields.' : result.errors.join('. ');
+      firstInvalid?.focus();
       return;
     }
     if (existing) {

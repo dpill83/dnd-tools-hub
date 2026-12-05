@@ -1,7 +1,7 @@
 export const SCHEMA_VERSION = 1;
 // Bump when eligibility rules or derived fields change. Stored derived data from
 // an older derivation is recomputed on read instead of being served as stored.
-export const DERIVATION_VERSION = 2;
+export const DERIVATION_VERSION = 3;
 export const RARITY_TO_TIER = Object.freeze({
   Unknown: 0,
   Mundane: 0,
@@ -23,7 +23,7 @@ const MAGIC_REWARD_TYPES = new Set(['permanent', 'consumable']);
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const trim = (value) => typeof value === 'string' ? value.trim() : '';
-const PLACEHOLDER = /^(?:unknown|unspecified|none|n\/a|tbd|todo|fixme|placeholder|lorem ipsum\b.*|x+|[-–—_?.…]+)[.!]?$/i;
+const PLACEHOLDER = /^(?:unknown|unspecified|none|n\/a|tbd|todo|fixme|placeholder|lorem ipsum\b.*|asdf|x+|[-–—_?.…]+)[.!]?$/i;
 const PLACEHOLDER_ANYWHERE = /\blorem ipsum\b|\bplaceholder\b|\b(?:tbd|todo|fixme)\b|\?\?\?/i;
 const isSpecified = (value) => Boolean(trim(value)) && !PLACEHOLDER.test(trim(value));
 const wordCount = (value) => (trim(value).match(/[\p{L}\p{N}]+/gu) || []).length;
@@ -46,33 +46,35 @@ export function nameKey(name) {
   return String(name ?? '').normalize('NFKC').replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
-function rewardErrors(item) {
-  const errors = [];
+function rewardFieldErrors(item) {
+  const errors = {};
   if (!isSpecified(item.name) || isGenericForm(item.name) || GENERIC_SPELL_SCROLL.test(item.name)) {
-    errors.push('give the item a concrete name');
+    errors.name = 'Give this specific item a name, such as Armor of Acid Resistance, Breastplate.';
   }
   if (!isSpecified(item.concreteBaseForm) || isGenericForm(item.concreteBaseForm)
-    || wordCount(item.concreteBaseForm) < 2 || letterCount(item.concreteBaseForm) < 6) {
-    errors.push('specify a concrete physical form');
+    || PLACEHOLDER_ANYWHERE.test(item.concreteBaseForm) || letterCount(item.concreteBaseForm) < 3) {
+    errors.concreteBaseForm = 'Enter the specific type, such as Breastplate or Chain Mail.';
   }
-  if (!RARITY_TO_TIER[item.rarity]) errors.push('choose a magic item rarity');
-  if (!isSpecified(item.category)) errors.push('specify a category');
+  if (!RARITY_TO_TIER[item.rarity]) errors.rarity = 'Choose a magic item rarity, from Common to Legendary.';
+  if (!isSpecified(item.category)) errors.category = 'Choose a category.';
   if (!isSpecified(item.rulesText) || PLACEHOLDER_ANYWHERE.test(item.rulesText)
     || RULES_CROSS_REFERENCE.test(trim(item.rulesText)) || wordCount(item.rulesText) < 6) {
-    errors.push('write usable rules text');
+    errors.rulesText = 'Enter a full rule that explains what the item does and when it applies.';
   }
   const legacyAttunement = trim(item.requirements ?? item.requirement).match(ATTUNEMENT_TEXT);
-  if (typeof item.attunement?.required !== 'boolean' || (legacyAttunement && !item.attunement.required)) {
-    errors.push('give an explicit attunement answer consistent with the item requirements');
+  if (legacyAttunement && !item.attunement?.required) {
+    errors.attunement = 'Choose Required to match the item’s Requirements field.';
+  } else if (typeof item.attunement?.required !== 'boolean') {
+    errors.attunement = 'Choose Required or Not required.';
   } else if (legacyAttunement?.[1] && !item.attunement.prerequisite) {
-    errors.push('specify the attunement prerequisite');
+    errors.attunementPrerequisite = 'Enter who can attune to this item, as listed in Requirements.';
   }
   return errors;
 }
 
 export function isEligibleReward(item) {
   return isObject(item) && !item.archived && MAGIC_REWARD_TYPES.has(item.rewardType)
-    && rewardErrors(item).length === 0;
+    && Object.keys(rewardFieldErrors(item)).length === 0;
 }
 
 export function normalizeLootItem(raw, { allowMissingId = false } = {}) {
@@ -123,8 +125,13 @@ export function normalizeLootItem(raw, { allowMissingId = false } = {}) {
   else delete item.archived;
 
   // Only magic rewards must be complete; unclassified and non-magical items need not be.
-  if (!errors.length && MAGIC_REWARD_TYPES.has(rewardType)) errors.push(...rewardErrors(item));
-  return errors.length ? { errors } : { item };
+  if (errors.length) return { errors };
+  if (MAGIC_REWARD_TYPES.has(rewardType)) {
+    const fieldErrors = rewardFieldErrors(item);
+    const messages = Object.values(fieldErrors);
+    if (messages.length) return { errors: messages, fieldErrors };
+  }
+  return { item };
 }
 
 /** Strict validation used for writes: any invalid row rejects the catalog. */

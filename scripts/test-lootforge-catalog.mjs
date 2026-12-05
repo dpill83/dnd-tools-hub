@@ -115,7 +115,7 @@ test('eligibility refuses generic names, placeholder text and conflicting attune
     { rulesText: 'x' }, { rulesText: '...' }, { rulesText: 'Placeholder' }, { rulesText: 'lorem ipsum' },
     { rulesText: 'See DMG.\nmore' }, { rulesText: 'Refer to the source book for the full rules text.' },
     { rulesText: 'Grants a bonus, exact wording TBD by the reviewer.' }, { rulesText: 'Too short to use.' },
-    { concreteBaseForm: 'x' }, { concreteBaseForm: 'Shield' }, { concreteBaseForm: 'Wand' },
+    { concreteBaseForm: 'x' }, { concreteBaseForm: 'Asdf' }, { concreteBaseForm: 'Shield' }, { concreteBaseForm: 'Wand' },
     { concreteBaseForm: 'Armor (any medium)' },
     { requirements: '(Requires Attunement)', attunement: { required: false } },
     { requirements: 'Wondrous item, rare (requires attunement by a wizard)', attunement: { required: true } },
@@ -137,6 +137,21 @@ test('eligibility refuses generic names, placeholder text and conflicting attune
   for (const name of ['Shield, +1', 'Shield, +2', 'Shield, +3']) {
     assert.ok(normalizeLootItem({ ...scroll, name, concreteBaseForm: 'Steel heater shield' }).errors, name);
   }
+});
+
+test('the armor variant accepts a plain item form and reports the fields that need work', () => {
+  const armor = {
+    ...legacy, name: 'Armor of Acid Resistance, Breastplate', category: 'Armor', rarity: 'Rare',
+    rewardType: 'permanent', attunement: { required: true },
+  };
+  const rejected = normalizeLootItem({ ...armor, concreteBaseForm: '', rulesText: 'Asdf' });
+  assert.deepEqual(Object.keys(rejected.fieldErrors), ['concreteBaseForm', 'rulesText']);
+  assert.match(rejected.fieldErrors.concreteBaseForm, /Breastplate/);
+  const accepted = normalizeLootItem({
+    ...armor, concreteBaseForm: 'Breastplate',
+    rulesText: 'While wearing this armor, you have resistance to acid damage.',
+  });
+  assert.ok(isEligibleReward(accepted.item));
 });
 
 test('eligibleRevision tracks only eligible items, and filtered exports get exportRevision', async () => {

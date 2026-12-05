@@ -47,7 +47,7 @@ Any other `view` value returns 400.
   - Editing and archiving keep it.
   - Saves refuse to remove an existing ID, rename it, or reuse an old one.
 - `name` is the canonical name. A saved item keeps its name. To rename, archive the item and add a new one.
-- `concreteBaseForm` is the item's physical form, such as `+2 longsword` or `pair of hand wraps`.
+- `concreteBaseForm` is labeled **Item form** in the editor. Use the specific kind of item, such as `Breastplate`, `Chain Mail`, or `+2 longsword`.
   - A permanent or consumable item needs at least two words.
   - Generic forms such as `weapon`, `shield, +2` or `armor (any)` are refused.
 - `rarity` uses LootForge's labels: Unknown, Mundane, Common, Uncommon, Rare, Very Rare, Legendary.
