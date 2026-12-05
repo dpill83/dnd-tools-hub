@@ -555,8 +555,8 @@ th.sort-desc::after { content: '▼'; }
 <script src="assets/js/loot-gsb-import.js"></script>
 <script type="module">
 import {
-  SCHEMA_VERSION, RARITIES, RARITY_TO_TIER, REWARD_TYPES, catalogVersions,
-  normalizeLootItem, validateAndNormalizeLootTable
+  SCHEMA_VERSION, RARITIES, RARITY_TO_TIER, REWARD_TYPES, canonicalJson, catalogContinuityErrors,
+  catalogVersions, exportRevision, nextItemId, normalizeLootItem, validateAndNormalizeLootTable
 } from './assets/js/loot-catalog.mjs';
 
 (function () {
@@ -571,6 +571,22 @@ import {
   /** Full document from GET (items + optional by_tier, meta). */
   var doc = { items: [] };
   var catalogEtag = null;
+  /** Saved catalog as last loaded or saved: id -> canonical JSON of the item. */
+  var savedById = new Map();
+  /** Saved items, for the ID-continuity check before a save. */
+  var savedItems = [];
+  /** ID high-water mark of the saved catalog. */
+  var savedNextId = 0;
+
+  function rememberSaved(items, meta) {
+    savedItems = items.slice();
+    savedById = new Map(items.map(function (it) { return [Number(it.id), canonicalJson(it)]; }));
+    savedNextId = nextItemId(items, meta);
+  }
+
+  function isSavedId(id) {
+    return savedById.has(Number(id));
+  }
   var filter = '';
   /** Empty string = all categories */
   var categoryFilter = '';
@@ -877,13 +893,11 @@ import {
     });
   }
 
+  /** Takes the next ID from the high-water mark, so a deleted ID is never reused. */
   function nextId() {
-    var max = -1;
-    doc.items.forEach(function (it) {
-      var n = Number(it.id);
-      if (!Number.isNaN(n) && n > max) max = n;
-    });
-    return max + 1;
+    var id = Math.max(nextItemId(doc.items, doc.meta), savedNextId);
+    doc.meta = Object.assign({}, doc.meta, { nextId: id + 1 });
+    return id;
   }
 
   function propsDisplay(properties) {
@@ -944,8 +958,10 @@ import {
       'id', 'name', 'icon', 'rarity', 'category', 'value',
       'description', 'weight', 'properties', 'requirements', 'author', 'archived',
       'rewardType', 'concreteBaseForm', 'rulesText', 'attunementRequired', 'attunementPrerequisite',
-      'specialRevealConditions', 'schemaVersion', 'contentRevision'
+      'specialRevealConditions'
     ];
+    var versionKeys = Object.keys(versions);
+    headers = headers.concat(versionKeys);
     var lines = [headers.join(',')];
     items.forEach(function (it) {
       lines.push([
@@ -966,10 +982,8 @@ import {
         it.rulesText,
         it.attunement?.required,
         it.attunement?.prerequisite,
-        it.specialRevealConditions,
-        versions.schemaVersion,
-        versions.contentRevision
-      ].map(csvEscape).join(','));
+        it.specialRevealConditions
+      ].concat(versionKeys.map(function (key) { return versions[key]; })).map(csvEscape).join(','));
     });
     return lines.join('\r\n');
   }
@@ -987,7 +1001,10 @@ import {
     }
     var items = result.data.items;
     try {
-      var versions = await catalogVersions(items);
+      // Only a full export carries the catalog revisions; a filtered one gets its own.
+      var versions = shown.length === doc.items.length
+        ? await catalogVersions(items)
+        : { schemaVersion: SCHEMA_VERSION, exportRevision: await exportRevision(items) };
       var stamp = exportDateStamp();
       if (format === 'csv') {
         downloadBlob('loot-export-' + stamp + '.csv', 'text/csv;charset=utf-8', itemsToCsv(items, versions));
@@ -1031,7 +1048,8 @@ import {
       return (
         '<tr data-item-id="' + rid + '"' + archivedClass + '>' +
         '<td class="narrow"><button type="button" class="btn-id-edit" data-edit-id="' + rid + '" title="Open editor (picture and fields)">' + rid + '</button></td>' +
-        '<td><input type="text" data-f="name" value="' + String(it.name || '').replace(/"/g, '&quot;') + '"></td>' +
+        '<td><input type="text" data-f="name" value="' + String(it.name || '').replace(/"/g, '&quot;') + '"' +
+          (isSavedId(it.id) ? ' readonly title="Saved items keep their name. Archive it and add a new item to rename."' : '') + '></td>' +
         '<td><input type="text" data-f="icon" placeholder="Image URL" value="' + String(it.icon || '').replace(/"/g, '&quot;') + '"></td>' +
         '<td><select data-f="rarity">' + rarityOptions(it.rarity || 'Common') + '</select></td>' +
         '<td><select data-f="category">' + categoryOptions(it.category || 'Adventuring Gear') + '</select></td>' +
@@ -1042,7 +1060,9 @@ import {
         '<td><input type="text" data-f="properties" value="' + propsDisplay(it.properties).replace(/"/g, '&quot;').replace(/\n/g, ' · ') + '"></td>' +
         '<td><input type="text" data-f="requirements" value="' + String(it.requirements || '').replace(/"/g, '&quot;') + '"></td>' +
         '<td><input type="text" data-f="author" value="' + String(it.author || '').replace(/"/g, '&quot;') + '"></td>' +
-        '<td class="actions"><button type="button" class="btn-del" data-del-id="' + rid + '">Delete</button></td>' +
+        '<td class="actions">' + (isSavedId(it.id)
+          ? (isArchived(it) ? '' : '<button type="button" class="btn-del" data-del-id="' + rid + '" title="Saved items are archived, not deleted, so their ID is never reused">Archive</button>')
+          : '<button type="button" class="btn-del" data-del-id="' + rid + '" title="Remove this unsaved item">Delete</button>') + '</td>' +
         '</tr>'
       );
     }).join('');
@@ -1092,9 +1112,15 @@ import {
       var delBtn = tr.querySelector('[data-del-id]');
       if (delBtn) {
         delBtn.addEventListener('click', function () {
-          if (!confirm('Delete this row?')) return;
           var id = Number(delBtn.getAttribute('data-del-id'));
-          doc.items = doc.items.filter(function (x) { return Number(x.id) !== id; });
+          if (isSavedId(id)) {
+            if (!confirm('Archive this item? It keeps its ID and leaves the reward pool. Save to apply.')) return;
+            var row = itemById(id);
+            if (row) row.archived = true;
+          } else {
+            if (!confirm('Delete this unsaved item?')) return;
+            doc.items = doc.items.filter(function (x) { return Number(x.id) !== id; });
+          }
           refreshAuthorDatalist();
           render();
         });
@@ -1180,6 +1206,8 @@ import {
     $('add-modal-title').textContent = 'Add item';
     $('add-modal-submit').textContent = 'Add to table';
     $('add-name').value = '';
+    $('add-name').readOnly = false;
+    $('add-name').title = '';
     $('add-icon').value = '';
     $('add-icon-file').value = '';
     $('add-rarity').value = 'Common';
@@ -1205,6 +1233,8 @@ import {
     $('add-modal-title').textContent = 'Edit item';
     $('add-modal-submit').textContent = 'Save changes';
     $('add-name').value = it.name || '';
+    $('add-name').readOnly = isSavedId(it.id);
+    $('add-name').title = isSavedId(it.id) ? 'Saved items keep their name. Archive it and add a new item to rename.' : '';
     $('add-icon').value = it.icon || '';
     $('add-icon-file').value = '';
     $('add-rarity').value = it.rarity && RARITIES.indexOf(it.rarity) >= 0 ? it.rarity : 'Common';
@@ -1313,7 +1343,12 @@ import {
       }
       var msg =
         'Added: ' + result.added +
-        '. Skipped duplicates: ' + result.skipped + '.';
+        '. Updated existing IDs: ' + result.updated +
+        (result.updated ? ' (' + result.updatedIds.slice(0, 10).join(', ') + (result.updated > 10 ? ', …' : '') + ')' : '') +
+        '. Unchanged: ' + result.unchanged +
+        '. Skipped rows without an ID whose name already exists: ' + result.skipped +
+        (result.skipped ? ' (' + result.skippedNames.slice(0, 5).join(', ') + (result.skipped > 5 ? ', …' : '') + ')' : '') +
+        '. Save to apply.';
       setStatus(msg, 'ok');
       pageIndex = Number.MAX_SAFE_INTEGER;
       refreshAuthorDatalist();
@@ -1471,26 +1506,60 @@ import {
     render();
   });
 
+  /** Items added or changed since the last load or save. */
+  function unsavedEdits() {
+    return doc.items.filter(function (it) {
+      return savedById.get(Number(it.id)) !== canonicalJson(it);
+    });
+  }
+
+  function downloadUnsavedEdits() {
+    var edits = unsavedEdits();
+    if (!edits.length) return 0;
+    downloadBlob('loot-unsaved-edits-' + exportDateStamp() + '.json', 'application/json',
+      JSON.stringify({ schemaVersion: SCHEMA_VERSION, items: edits }, null, 2));
+    return edits.length;
+  }
+
   $('btn-save').addEventListener('click', async function () {
+    if (!catalogEtag) {
+      setStatus('Save blocked: the catalog loaded without a LootForge-ETag, so a save could overwrite newer changes. Reload the page.', 'err');
+      return;
+    }
     var result = validateAndNormalizeLootTable(doc);
     if (!result.ok) {
       setStatus('Save failed: ' + result.errors[0], 'err');
+      return;
+    }
+    var continuity = catalogContinuityErrors(savedItems, result.data.items, savedNextId);
+    if (continuity.length) {
+      setStatus('Save blocked: ' + continuity[0], 'err');
       return;
     }
     var btn = this;
     btn.disabled = true;
     setStatus('Saving…', '');
     try {
-      var headers = { 'Content-Type': 'application/json' };
-      if (catalogEtag) headers['If-Match'] = catalogEtag;
+      var headers = { 'Content-Type': 'application/json', 'If-Match': catalogEtag };
       var res = await fetch(API, { method: 'PUT', headers: headers, body: JSON.stringify(result.data) });
       var body = await res.json();
+      if (res.status === 412) {
+        var count = downloadUnsavedEdits();
+        setStatus('Save failed: someone saved the catalog after you loaded it. ' + (count
+          ? 'Your ' + count + ' added or changed item(s) were downloaded as loot-unsaved-edits JSON. Reload, then use Import JSON on that file to re-apply them by ID. That replaces any newer changes to those same items. Name changes to saved items are not allowed.'
+          : 'You had no unsaved item changes. Reload to get the latest catalog.'), 'err');
+        return;
+      }
       if (!res.ok) {
         setStatus('Save failed: ' + (body.errors?.[0] || body.error || res.statusText), 'err');
         return;
       }
       catalogEtag = res.headers.get('LootForge-ETag');
-      setStatus('Saved (' + body.itemCount + ' items).', 'ok');
+      doc.items = result.data.items;
+      doc.meta = Object.assign({}, doc.meta, { nextId: body.nextId });
+      rememberSaved(doc.items, doc.meta);
+      render();
+      setStatus('Saved (' + body.itemCount + ' items).' + (catalogEtag ? '' : ' The response had no LootForge-ETag: reload before saving again.'), 'ok');
     } catch (error) {
       setStatus('Save failed: ' + error.message, 'err');
     } finally {
@@ -1506,14 +1575,20 @@ import {
     })
     .then(function (json) {
       if (!json || !Array.isArray(json.items)) throw new Error('Invalid response');
-      doc = json;
-      if (!Array.isArray(doc.items)) doc.items = [];
+      doc = { items: json.items, meta: json.meta, by_tier: json.by_tier };
+      rememberSaved(doc.items, doc.meta);
       $('loading').classList.add('hidden');
       $('app').classList.remove('hidden');
       populateAddModalSelects();
       refreshAuthorDatalist();
       bindSortHeaders();
       render();
+      if (!catalogEtag) {
+        setStatus('The catalog loaded without a LootForge-ETag. Saving is blocked until you reload.', 'err');
+      } else if (Array.isArray(json.warnings) && json.warnings.length) {
+        setStatus(json.warnings.length + ' stored row(s) are invalid and excluded from rewards, starting with ID '
+          + json.warnings[0].id + ': ' + json.warnings[0].reasons.join(', ') + '. Fix them before saving.', 'err');
+      }
     })
     .catch(function (e) {
       $('loading').textContent = 'Could not load loot table: ' + (e.message || String(e)) + '. Seed R2 or check LOOT_TABLE_BUCKET binding.';

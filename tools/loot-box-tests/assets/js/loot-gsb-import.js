@@ -47,7 +47,11 @@
   };
 
   function normalizeName(name) {
+    // Matches nameKey in loot-catalog.mjs, which the API uses for ID continuity.
     return String(name || '')
+      .normalize('NFKC')
+      .replace(/[’‘]/g, "'")
+      .replace(/\s+/g, ' ')
       .trim()
       .toLowerCase();
   }
@@ -243,7 +247,12 @@
     return doc;
   }
 
-  /** Preserve catalog IDs and allocate new ones only for source records without one. */
+  /**
+   * Preserve catalog IDs. A row whose ID is in the catalog under the same name
+   * replaces that item (an update). New IDs come from the catalog's high-water
+   * mark, so a deleted ID is never handed out again. Rows without an ID whose
+   * name already exists are skipped and listed in the result.
+   */
   function mergeImportIntoDoc(doc, payload, normalizeLootItem) {
     var itemsIn = Array.isArray(payload) ? payload : payload && payload.items;
     if (!Array.isArray(itemsIn) || !itemsIn.length) {
@@ -278,16 +287,30 @@
 
     var byId = new Map(doc.items.map(function (item) { return [Number(item.id), item]; }));
     var names = new Set(doc.items.map(function (item) { return normalizeName(item.name); }));
+    var floorId = storedNextId(doc);
     var toAdd = [];
-    var skipped = 0;
+    var updates = [];
+    var unchanged = 0;
+    var skippedNames = [];
+    var seenInFile = new Set();
     for (var item of mapped) {
       if (item.id === undefined) continue;
+      if (seenInFile.has(item.id)) {
+        return { ok: false, error: 'ID ' + item.id + ' appears more than once in the file' };
+      }
+      seenInFile.add(item.id);
       var existing = byId.get(item.id);
       if (existing) {
         if (normalizeName(existing.name) !== normalizeName(item.name)) {
           return { ok: false, error: 'ID ' + item.id + ' belongs to "' + existing.name + '"' };
         }
-        skipped++;
+        if (canonicalJson(existing) === canonicalJson(item)) unchanged++;
+        else updates.push(item);
+      } else if (floorId !== null && item.id < floorId) {
+        return {
+          ok: false,
+          error: 'ID ' + item.id + ' was used before and is not in the catalog. Remove its id to add it as a new item.',
+        };
       } else {
         byId.set(item.id, item);
         names.add(normalizeName(item.name));
@@ -296,11 +319,12 @@
     }
 
     var nextId = Math.max(maxItemId(doc.items), maxItemId(toAdd)) + 1;
+    if (floorId !== null && floorId > nextId) nextId = floorId;
     for (var newItem of mapped) {
       if (newItem.id !== undefined) continue;
       var key = normalizeName(newItem.name);
       if (names.has(key)) {
-        skipped++;
+        skippedNames.push(newItem.name);
         continue;
       }
       if (!Number.isSafeInteger(nextId)) return { ok: false, error: 'No usable item IDs remain' };
@@ -309,9 +333,38 @@
       toAdd.push(newItem);
     }
 
-    doc.items = doc.items.concat(toAdd);
+    var updatedIds = new Map(updates.map(function (item) { return [item.id, item]; }));
+    doc.items = doc.items.map(function (item) {
+      return updatedIds.get(Number(item.id)) || item;
+    }).concat(toAdd);
     rebuildMeta(doc);
-    return { ok: true, added: toAdd.length, skipped: skipped };
+    var mark = Math.max(storedNextId(doc) || 0, maxItemId(doc.items) + 1);
+    doc.meta.nextId = mark;
+    return {
+      ok: true,
+      added: toAdd.length,
+      updated: updates.length,
+      updatedIds: updates.map(function (item) { return item.id; }),
+      unchanged: unchanged,
+      skipped: skippedNames.length,
+      skippedNames: skippedNames,
+    };
+  }
+
+  /** The catalog's ID high-water mark, or null when the document has none. */
+  function storedNextId(doc) {
+    var mark = doc && doc.meta && doc.meta.nextId;
+    return Number.isSafeInteger(mark) && mark >= 0 ? mark : null;
+  }
+
+  /** JSON with sorted object keys, for comparing an imported row with the catalog row. */
+  function canonicalJson(value) {
+    return JSON.stringify(value, function (_key, inner) {
+      if (!inner || typeof inner !== 'object' || Array.isArray(inner)) return inner;
+      var out = {};
+      Object.keys(inner).sort().forEach(function (k) { out[k] = inner[k]; });
+      return out;
+    });
   }
 
   function formatPropertiesForEditor(properties) {

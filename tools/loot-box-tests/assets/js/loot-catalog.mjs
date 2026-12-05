@@ -1,4 +1,7 @@
 export const SCHEMA_VERSION = 1;
+// Bump when eligibility rules or derived fields change. Stored derived data from
+// an older derivation is recomputed on read instead of being served as stored.
+export const DERIVATION_VERSION = 2;
 export const RARITY_TO_TIER = Object.freeze({
   Unknown: 0,
   Mundane: 0,
@@ -17,28 +20,45 @@ export const REWARD_TYPES = Object.freeze({
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const trim = (value) => typeof value === 'string' ? value.trim() : '';
-const isSpecified = (value) => Boolean(value) && !/^(?:unknown|unspecified|none|n\/a|tbd|todo|[-–—]+)[.!]?$/i.test(value);
-const isGenericForm = (value) => /^(?:\+\d+\s*)?(?:(?:magic )?(?:weapon|armor|ammunition|item)|wondrous item|wand|ring|scroll|potion|staff|rod)(?:\s*,?\s*\+\d+|\s*\(any[^)]*\))?$/i.test(value)
-  || /^any\b/i.test(value);
+const PLACEHOLDER = /^(?:unknown|unspecified|none|n\/a|tbd|todo|fixme|placeholder|lorem ipsum\b.*|x+|[-–—_?.…]+)[.!]?$/i;
+const PLACEHOLDER_ANYWHERE = /\blorem ipsum\b|\bplaceholder\b|\b(?:tbd|todo|fixme)\b|\?\?\?/i;
+const isSpecified = (value) => Boolean(trim(value)) && !PLACEHOLDER.test(trim(value));
+const wordCount = (value) => (trim(value).match(/[\p{L}\p{N}]+/gu) || []).length;
+const letterCount = (value) => (trim(value).match(/\p{L}/gu) || []).length;
+
+const GENERIC_BASE = '(?:magic\\s+)?(?:weapon|armou?r|shield|ammunition|item|wondrous item|wand|ring|scroll|potion|staff|rod)s?';
+const GENERIC_FORM = new RegExp('^(?:\\+\\d+\\s*)?' + GENERIC_BASE + '(?:\\s*,?\\s*\\+\\d+)?(?:\\s*\\(any\\b[^)]*\\))?$', 'i');
+const GENERIC_SPELL_SCROLL = /^spell scroll(?:\s*\((?:cantrip|level\s*\d+|\d+(?:st|nd|rd|th)[\s-]*level)\))?$/i;
+const isGenericForm = (value) => GENERIC_FORM.test(value) || /^any\b/i.test(value) || /\(\s*any\b[^)]*\)/i.test(value);
+// "See Invisibility" is a spell name, not a cross-reference.
+const RULES_CROSS_REFERENCE = /^(?:see|refer to)\b(?!\s+invisibility\b)/i;
+const ATTUNEMENT_TEXT = /(?<!\bnot\s)(?<!\bno\s)\brequires?\s+attunement\b(?:\s+by\s+(?:an?\s+)?([^)\r\n;]+))?/i;
 
 export function parseItemId(value) {
   return typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value;
 }
 
+/** Name comparison used for ID continuity and import matching. */
+export function nameKey(name) {
+  return String(name ?? '').normalize('NFKC').replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
 function rewardErrors(item) {
   const errors = [];
-  if (!isSpecified(item.name) || isGenericForm(item.name) || /^spell scroll(?:\s*\((?:cantrip|level \d+)\))?$/i.test(item.name)) {
+  if (!isSpecified(item.name) || isGenericForm(item.name) || GENERIC_SPELL_SCROLL.test(item.name)) {
     errors.push('give the item a concrete name');
   }
-  if (!isSpecified(item.concreteBaseForm) || isGenericForm(item.concreteBaseForm)) {
+  if (!isSpecified(item.concreteBaseForm) || isGenericForm(item.concreteBaseForm)
+    || wordCount(item.concreteBaseForm) < 2 || letterCount(item.concreteBaseForm) < 6) {
     errors.push('specify a concrete physical form');
   }
   if (!RARITY_TO_TIER[item.rarity]) errors.push('choose a magic item rarity');
   if (!isSpecified(item.category)) errors.push('specify a category');
-  if (!isSpecified(item.rulesText) || /^(?:see|refer to)\b[^\r\n]*$/i.test(item.rulesText)) {
+  if (!isSpecified(item.rulesText) || PLACEHOLDER_ANYWHERE.test(item.rulesText)
+    || RULES_CROSS_REFERENCE.test(trim(item.rulesText)) || wordCount(item.rulesText) < 6) {
     errors.push('write usable rules text');
   }
-  const legacyAttunement = trim(item.requirements ?? item.requirement).match(/^requires?\s+attunement\b(?:\s+by\s+(.+))?/i);
+  const legacyAttunement = trim(item.requirements ?? item.requirement).match(ATTUNEMENT_TEXT);
   if (typeof item.attunement?.required !== 'boolean' || (legacyAttunement && !item.attunement.required)) {
     errors.push('give an explicit attunement answer consistent with the item requirements');
   } else if (legacyAttunement?.[1] && !item.attunement.prerequisite) {
@@ -48,7 +68,7 @@ function rewardErrors(item) {
 }
 
 export function isEligibleReward(item) {
-  return !item.archived && (item.rewardType === 'permanent' || item.rewardType === 'consumable')
+  return isObject(item) && !item.archived && (item.rewardType === 'permanent' || item.rewardType === 'consumable')
     && rewardErrors(item).length === 0;
 }
 
@@ -88,7 +108,7 @@ export function normalizeLootItem(raw, { allowMissingId = false } = {}) {
     const { required, prerequisite } = raw.attunement;
     if (!isObject(raw.attunement) || typeof required !== 'boolean') {
       errors.push('attunement.required must be true or false');
-    } else if (prerequisite !== undefined && (!required || !isSpecified(trim(prerequisite)))) {
+    } else if (prerequisite !== undefined && (!required || !isSpecified(prerequisite))) {
       errors.push('an attunement prerequisite must be meaningful text and requires attunement');
     } else {
       item.attunement = { required };
@@ -103,6 +123,7 @@ export function normalizeLootItem(raw, { allowMissingId = false } = {}) {
   return errors.length ? { errors } : { item };
 }
 
+/** Strict validation used for writes: any invalid row rejects the catalog. */
 export function validateAndNormalizeLootTable(body) {
   if (!isObject(body) || !Array.isArray(body.items) || !body.items.length || body.items.length > 50000) {
     return { ok: false, errors: ['Expected a catalog with 1 to 50000 items'] };
@@ -133,14 +154,169 @@ export function validateAndNormalizeLootTable(body) {
   return { ok: true, data };
 }
 
-export async function catalogVersions(items) {
-  // Catalog order and JSON property order do not affect the revision.
-  const ordered = [...items].sort((a, b) => a.id - b.id);
-  const canonical = JSON.stringify(ordered, (_key, value) => {
-    if (!isObject(value)) return value;
-    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]));
+/**
+ * Tolerant validation used for reads. Invalid or duplicate rows stay in `items`
+ * unchanged so nothing is lost, are reported in `warnings`, and are left out of
+ * `validItems` (the only rows that can become eligible).
+ */
+export function readStoredCatalog(body) {
+  if (!isObject(body) || !Array.isArray(body.items)) {
+    return { ok: false, errors: ['Stored catalog has no items array'] };
+  }
+  const items = [];
+  const validItems = [];
+  const warnings = [];
+  const seenIds = new Set();
+  for (const [index, raw] of body.items.entries()) {
+    const result = normalizeLootItem(raw);
+    if (result.errors) {
+      const id = isObject(raw) ? parseItemId(raw.id) : undefined;
+      warnings.push({ id: Number.isSafeInteger(id) ? id : null, index, reasons: result.errors });
+      items.push(raw);
+    } else if (seenIds.has(result.item.id)) {
+      warnings.push({ id: result.item.id, index, reasons: ['duplicate id'] });
+      items.push(result.item);
+    } else {
+      seenIds.add(result.item.id);
+      items.push(result.item);
+      validItems.push(result.item);
+    }
+  }
+  return {
+    ok: true,
+    items,
+    validItems,
+    warnings,
+    meta: isObject(body.meta) ? body.meta : undefined,
+    by_tier: isObject(body.by_tier) ? body.by_tier : undefined,
+  };
+}
+
+/** JSON with object keys sorted at every level. */
+export function canonicalJson(value) {
+  return JSON.stringify(value, (_key, inner) => {
+    if (!isObject(inner)) return inner;
+    return Object.fromEntries(Object.keys(inner).sort().map((key) => [key, inner[key]]));
   });
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical));
-  const contentRevision = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
-  return { schemaVersion: SCHEMA_VERSION, contentRevision };
+}
+
+const idOrder = (item) => (Number.isSafeInteger(item?.id) ? item.id : Number.MAX_SAFE_INTEGER);
+
+async function revisionOf(items) {
+  // Catalog order and JSON property order do not affect the revision.
+  const ordered = [...items].sort((a, b) => idOrder(a) - idOrder(b));
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonicalJson(ordered)));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * `contentRevision` covers every item. `eligibleRevision` covers only the
+ * eligible rewards, so edits to unclassified or archived items leave it alone.
+ */
+export async function catalogVersions(items, eligibleItems = items.filter(isEligibleReward)) {
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    contentRevision: await revisionOf(items),
+    eligibleRevision: await revisionOf(eligibleItems),
+  };
+}
+
+/** Revision of an arbitrary subset, for filtered exports. */
+export async function exportRevision(items) {
+  return revisionOf(items);
+}
+
+function maxItemId(items) {
+  let max = -1;
+  for (const item of items) {
+    const id = parseItemId(item?.id);
+    if (Number.isSafeInteger(id) && id > max) max = id;
+  }
+  return max;
+}
+
+/** The lowest ID a new item may take. It never decreases. */
+export function nextItemId(items, meta) {
+  const stored = Number.isSafeInteger(meta?.nextId) && meta.nextId >= 0 ? meta.nextId : 0;
+  return Math.max(stored, maxItemId(items) + 1);
+}
+
+/**
+ * Rebuilds the legacy `meta` index from the items. `by_tier` is not rebuilt:
+ * the loot-box chests draw from it, so it is passed through as stored.
+ */
+export function buildCatalogMeta(items, previousMeta, floorNextId = 0) {
+  const rarities = RARITIES.filter((rarity) => items.some((item) => item?.rarity === rarity));
+  const tiers = [...new Set(items
+    .map((item) => RARITY_TO_TIER[item?.rarity])
+    .filter((tier) => tier !== undefined))].sort((a, b) => a - b);
+  return {
+    ...(isObject(previousMeta) ? previousMeta : {}),
+    total: items.length,
+    rarities,
+    tiers,
+    nextId: Math.max(floorNextId, nextItemId(items, previousMeta)),
+  };
+}
+
+/**
+ * Accident protection for catalog writes: every existing ID must survive with
+ * the same name (archive instead of removing), and a new item may not take an
+ * ID below the previous high-water mark.
+ */
+export function catalogContinuityErrors(previousItems, nextItems, previousNextId = nextItemId(previousItems)) {
+  const errors = [];
+  const nextById = new Map();
+  for (const item of nextItems) {
+    const id = parseItemId(item?.id);
+    if (Number.isSafeInteger(id) && !nextById.has(id)) nextById.set(id, item);
+  }
+  const previousIds = new Set();
+  for (const before of previousItems) {
+    const id = parseItemId(before?.id);
+    if (!Number.isSafeInteger(id) || previousIds.has(id)) continue;
+    previousIds.add(id);
+    const after = nextById.get(id);
+    if (!after) {
+      errors.push('ID ' + id + ' ("' + before.name + '") was removed. Archive it instead.');
+    } else if (nameKey(after.name) !== nameKey(before.name)) {
+      errors.push('ID ' + id + ' was renamed from "' + before.name + '" to "' + after.name
+        + '". Existing IDs keep their name: archive it and add a new item instead.');
+    }
+    if (errors.length >= 50) return errors;
+  }
+  for (const id of nextById.keys()) {
+    if (!previousIds.has(id) && id < previousNextId) {
+      errors.push('ID ' + id + ' was used before. New items need an ID of ' + previousNextId + ' or higher.');
+      if (errors.length >= 50) break;
+    }
+  }
+  return errors;
+}
+
+/** Builds the stored and served catalog document from items. */
+export async function deriveCatalog({ items, validItems = items, meta, by_tier, warnings = [], floorNextId = 0 }) {
+  const eligibleItems = validItems.filter(isEligibleReward);
+  const versions = await catalogVersions(items, eligibleItems);
+  const catalog = {
+    ...versions,
+    derivation: DERIVATION_VERSION,
+    items,
+    meta: buildCatalogMeta(items, meta, floorNextId),
+  };
+  if (isObject(by_tier)) catalog.by_tier = by_tier;
+  catalog.eligibleItems = eligibleItems;
+  catalog.warnings = warnings;
+  return catalog;
+}
+
+/** The lean `?view=rewards` payload. */
+export function rewardsView(catalog) {
+  return {
+    schemaVersion: catalog.schemaVersion,
+    contentRevision: catalog.contentRevision,
+    eligibleRevision: catalog.eligibleRevision,
+    eligibleItems: catalog.eligibleItems,
+    warnings: catalog.warnings ?? [],
+  };
 }

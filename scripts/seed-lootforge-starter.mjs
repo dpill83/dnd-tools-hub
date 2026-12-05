@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  isEligibleReward, SCHEMA_VERSION, validateAndNormalizeLootTable,
+  canonicalJson, isEligibleReward, SCHEMA_VERSION, validateAndNormalizeLootTable,
 } from '../tools/loot-box-tests/assets/js/loot-catalog.mjs';
 
 const LIVE_ENDPOINT = 'https://dnd-tools-hub.pages.dev/api/loot-table';
@@ -20,8 +20,8 @@ const starterGroups = [
         'While wearing the cloak, add 1 to your Armor Class and to each saving throw.'],
       [3085, 'Goggles of Night', 'Pair of goggles with dark lenses', false,
         'The goggles grant 60 feet of Darkvision while worn. If you already have Darkvision, extend its range by 60 feet instead.'],
-      [3227, 'Wand of Magic Missiles', 'Handheld wand', false,
-        'The wand holds 7 charges. While holding it, spend 1 to 3 charges to cast Magic Missile at a spell level equal to the charges spent. It restores 1d6 + 1 spent charges at dawn. After using its final charge, roll a d20. A 1 destroys the wand.'],
+      [3227, 'Wand of Magic Missiles', 'Slender birch wand tipped with a violet crystal', false,
+        'The wand holds 7 charges. While holding it, take a Magic action and spend 1 to 3 charges to cast Magic Missile. One charge creates three glowing darts, and each additional charge adds one more dart. Each dart automatically hits a creature you choose that you can see within 120 feet and deals 1d4 + 1 Force damage. You can aim the darts at one creature or several. The wand restores 1d6 + 1 spent charges at dawn. After using its final charge, roll a d20. On a 1, the wand is destroyed.'],
     ],
   },
   {
@@ -31,10 +31,10 @@ const starterGroups = [
       [856, 'Bracers of Defense', 'Pair of forearm bracers', true,
         'While wearing these bracers, add 2 to Armor Class if you wear no armor and use no shield.'],
       [3377, 'Cape of the Mountebank', 'Cape with a faint brimstone scent', false,
-        'While wearing the cape, take a Magic action to cast Dimension Door. The cape recharges at dawn. Smoke left behind makes the departure space Lightly Obscured through the end of your next turn.'],
-      [3633, 'Ring of Protection', 'Finger ring', true,
+        'While wearing the cape, take a Magic action to cast Dimension Door: you teleport to a space within 500 feet that you can see, picture, or describe by distance and direction. You can bring one willing creature within 5 feet of you, which arrives within 5 feet of your destination. If either of you would arrive in an occupied space, each of you takes 4d6 Force damage and the teleport fails. The cape cannot do this again until the next dawn. Smoke left behind makes the space you left Lightly Obscured until the end of your next turn.'],
+      [3633, 'Ring of Protection', 'Silver band engraved with a small shield emblem', true,
         'While wearing the ring, add 1 to your Armor Class and to each saving throw.'],
-      [3743, 'Wand of Paralysis', 'Handheld wand', 'Spellcaster',
+      [3743, 'Wand of Paralysis', 'Polished bone wand with a blue glass tip', 'Spellcaster',
         'The wand holds 7 charges. While holding it, spend 1 charge as a Magic action and choose a creature you can see within 60 feet. On a failed DC 15 Constitution saving throw the target is Paralyzed for 1 minute. It repeats that save at the end of each of its turns, ending the effect on a success. At dawn the wand restores 1d6 + 1 spent charges. After spending the final charge, roll a d20. A 1 destroys the wand.'],
     ],
   },
@@ -58,7 +58,7 @@ const starterGroups = [
         'Drink the dose as a Bonus Action. For up to 1 hour, you can use a Bonus Action to breathe fire at one target within 30 feet. It makes a DC 13 Dexterity saving throw, taking 4d6 Fire damage on a failure or half on a success. The effect ends after the third breath.'],
       [1466, 'Potion of Healing (Greater)', 'Vial of glimmering red liquid', false,
         'Drink it as a Bonus Action or use that action to give it to a creature within 5 feet. The drinker regains 4d4 + 4 Hit Points and the dose is spent.'],
-      [3164, 'Potion of Fire Resistance', 'Vial of fire-resistance potion', false,
+      [3164, 'Potion of Fire Resistance', 'Stoppered glass vial of warm, ember-red liquid', false,
         'Drink the dose as a Bonus Action to gain Resistance to Fire damage for 1 hour.'],
       [3166, 'Potion of Growth', 'Vial of clear liquid around an expanding red bead', false,
         'Drink the dose as a Bonus Action to gain the Enlarge effect of Enlarge/Reduce for 10 minutes without Concentration. You grow one size category and gain Advantage on Strength checks and saves. Your gear grows with you. Dropped gear returns to normal immediately, and thrown weapons and ammunition return to normal after a hit or miss. Attacks with your enlarged weapons or Unarmed Strikes deal an extra 1d4 damage on a hit.'],
@@ -67,6 +67,22 @@ const starterGroups = [
     ],
   },
 ];
+
+// Wording published by the first starter review. A row still carrying it is
+// updated to the current wording above; any other difference is a later
+// review made in the editor, which this script refuses to overwrite.
+const PREVIOUS_REVIEW = {
+  3164: { concreteBaseForm: 'Vial of fire-resistance potion' },
+  3227: {
+    concreteBaseForm: 'Handheld wand',
+    rulesText: 'The wand holds 7 charges. While holding it, spend 1 to 3 charges to cast Magic Missile at a spell level equal to the charges spent. It restores 1d6 + 1 spent charges at dawn. After using its final charge, roll a d20. A 1 destroys the wand.',
+  },
+  3377: {
+    rulesText: 'While wearing the cape, take a Magic action to cast Dimension Door. The cape recharges at dawn. Smoke left behind makes the departure space Lightly Obscured through the end of your next turn.',
+  },
+  3633: { concreteBaseForm: 'Finger ring' },
+  3743: { concreteBaseForm: 'Handheld wand' },
+};
 
 export function seedStarterPool(catalog) {
   const { items, ...metadata } = catalog;
@@ -83,7 +99,9 @@ export function seedStarterPool(catalog) {
       const review = { rewardType, concreteBaseForm, rulesText, attunement };
       if (current.rewardType && current.rewardType !== 'unclassified') {
         for (const [field, expected] of Object.entries(review)) {
-          if (JSON.stringify(current[field]) !== JSON.stringify(expected)) {
+          const previous = PREVIOUS_REVIEW[id]?.[field] ?? expected;
+          const value = JSON.stringify(current[field]);
+          if (value !== JSON.stringify(expected) && value !== JSON.stringify(previous)) {
             throw new Error('Starter ID ' + id + ' has a later review. Resolve the difference in ' + field + ' in the editor.');
           }
         }
@@ -109,16 +127,20 @@ async function main() {
   if (!response.ok) throw new Error('Live GET failed: ' + response.status);
   const live = await response.json();
   const etag = response.headers.get('LootForge-ETag');
-  if (live.schemaVersion !== SCHEMA_VERSION || !etag || !live.contentRevision || !Array.isArray(live.eligibleItems)) {
+  if (live.schemaVersion !== SCHEMA_VERSION || !etag || !live.contentRevision || !live.eligibleRevision
+    || !Array.isArray(live.eligibleItems)) {
     throw new Error('Deploy the catalog endpoint before seeding production');
   }
   const updated = seedStarterPool(live);
   console.log('Starter counts after review:', summarizePool(updated.items));
   if (!process.argv.includes('--apply')) return;
-  if (starterGroups.every(({ entries }) => entries.every(([id]) => live.eligibleItems.some((item) => item.id === id)))) {
-    console.log('Starter pool already published at revision ' + live.contentRevision);
+  const liveById = new Map(live.items.map((item) => [item.id, item]));
+  const changed = updated.items.filter((item) => canonicalJson(item) !== canonicalJson(liveById.get(item.id)));
+  if (!changed.length) {
+    console.log('Starter pool already published at eligible revision ' + live.eligibleRevision);
     return;
   }
+  console.log('Updating IDs: ' + changed.map((item) => item.id).join(', '));
   const saved = await fetch(LIVE_ENDPOINT, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', 'If-Match': etag },
@@ -129,13 +151,17 @@ async function main() {
   const verified = await fetch(LIVE_ENDPOINT, request);
   const cors = verified.headers.get('Access-Control-Allow-Origin');
   const catalog = await verified.json();
+  const rewards = await (await fetch(LIVE_ENDPOINT + '?view=rewards', request)).json();
   if (!verified.ok || !['*', ADVENTUREFORGE_ORIGIN].includes(cors) ||
     catalog.schemaVersion !== SCHEMA_VERSION || catalog.contentRevision !== receipt.contentRevision ||
+    catalog.eligibleRevision !== receipt.eligibleRevision || rewards.eligibleRevision !== receipt.eligibleRevision ||
+    JSON.stringify(rewards.eligibleItems) !== JSON.stringify(catalog.eligibleItems) ||
     JSON.stringify(catalog.eligibleItems) !== JSON.stringify(catalog.items.filter(isEligibleReward)) ||
     starterGroups.some(({ entries }) => entries.some(([id]) => !catalog.eligibleItems.some((item) => item.id === id)))) {
     throw new Error('Could not verify the deployed starter pool and AdventureForge CORS');
   }
-  console.log('Verified revision ' + catalog.contentRevision + '. AdventureForge CORS: ' + cors);
+  console.log('Verified content revision ' + catalog.contentRevision + ', eligible revision '
+    + catalog.eligibleRevision + '. AdventureForge CORS: ' + cors);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
