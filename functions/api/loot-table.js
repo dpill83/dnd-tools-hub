@@ -3,24 +3,29 @@
  * No authentication; PUT validates JSON shape only.
  */
 
-import { validateAndNormalizeLootTable } from './lib/loot-table-validate.js';
+import {
+  catalogVersions,
+  isEligibleReward,
+  validateAndNormalizeLootTable,
+} from '../../tools/loot-box-tests/assets/js/loot-catalog.mjs';
 
 const R2_KEY = 'loot-table.json';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, PUT, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Allow-Headers': 'Content-Type, If-Match',
+  'Access-Control-Expose-Headers': 'ETag',
 };
 
 function withCors(headers = {}) {
   return { ...CORS, ...headers };
 }
 
-function json(data, status = 200) {
+function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: withCors({ 'Content-Type': 'application/json' }),
+    headers: withCors({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers }),
   });
 }
 
@@ -46,13 +51,14 @@ export async function onRequestGet(context) {
     } catch {
       return json({ error: 'Stored loot table is not valid JSON' }, 502);
     }
-    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.items)) {
-      return json(
-        { error: 'Stored loot table has invalid shape (expected at least { items: [] })' },
-        502
-      );
-    }
-    return json(parsed);
+    const result = validateAndNormalizeLootTable(parsed);
+    if (!result.ok) return json({ error: 'Stored loot table failed validation', errors: result.errors }, 502);
+    const { data } = result;
+    return json({
+      ...data,
+      ...await catalogVersions(data.items),
+      eligibleItems: data.items.filter(isEligibleReward),
+    }, 200, { ETag: obj.httpEtag });
   } catch (e) {
     const msg = String(e?.message || e || 'read failed');
     return json({ error: 'Failed to read loot table from R2', details: msg }, 502);
@@ -77,15 +83,20 @@ export async function onRequestPut(context) {
     return json({ error: 'Validation failed', errors: result.errors }, 400);
   }
 
-  const payload = JSON.stringify(result.data);
+  const versions = await catalogVersions(result.data.items);
+  const payload = JSON.stringify({ ...result.data, ...versions });
+  let stored;
   try {
-    await bucket.put(R2_KEY, payload, {
+    const match = context.request.headers.get('If-Match');
+    stored = await bucket.put(R2_KEY, payload, {
       httpMetadata: { contentType: 'application/json' },
+      onlyIf: match ? new Headers({ 'If-Match': match }) : undefined,
     });
   } catch (e) {
     const msg = String(e?.message || e || 'write failed');
     return json({ error: 'Failed to write loot table to R2', details: msg }, 502);
   }
 
-  return json({ ok: true, itemCount: result.data.items.length });
+  if (!stored) return json({ error: 'The catalog changed. Export your edits before reloading.' }, 412);
+  return json({ ok: true, itemCount: result.data.items.length, ...versions }, 200, { ETag: stored.httpEtag });
 }

@@ -420,6 +420,7 @@ th.sort-desc::after { content: '▼'; }
           <th data-sort="icon" scope="col">Icon</th>
           <th data-sort="rarity" scope="col">Rarity</th>
           <th data-sort="category" scope="col">Category</th>
+          <th data-sort="rewardType" scope="col">Reward type</th>
           <th class="col-value" data-sort="value" scope="col">Value (gp)</th>
           <th data-sort="description" scope="col">Description</th>
           <th class="narrow" data-sort="weight" scope="col">Weight</th>
@@ -479,8 +480,16 @@ th.sort-desc::after { content: '▼'; }
               <select id="add-category"></select>
             </div>
             <div class="modal-field">
+              <label for="add-reward-type">Reward type</label>
+              <select id="add-reward-type"></select>
+            </div>
+            <div class="modal-field">
+              <label for="add-base-form">Concrete physical form</label>
+              <input id="add-base-form" placeholder="e.g. +2 longsword">
+            </div>
+            <div class="modal-field">
               <label for="add-value">Value (gp)</label>
-              <input type="number" id="add-value" class="no-spin" step="any" value="0">
+              <input type="number" id="add-value" class="no-spin" step="any" min="0" value="0" required>
             </div>
             <div class="modal-field">
               <label for="add-weight">Weight</label>
@@ -501,6 +510,26 @@ th.sort-desc::after { content: '▼'; }
               <input type="text" id="add-requirements" autocomplete="off" placeholder="Optional">
             </div>
             <div class="modal-field">
+              <label for="add-rules">Rules text</label>
+              <textarea id="add-rules" rows="4"></textarea>
+            </div>
+            <div class="modal-field">
+              <label for="add-attunement">Attunement</label>
+              <select id="add-attunement">
+                <option value="">Unreviewed</option>
+                <option value="no">Not required</option>
+                <option value="yes">Required</option>
+              </select>
+            </div>
+            <div class="modal-field">
+              <label for="add-attunement-prerequisite">Attunement prerequisite</label>
+              <input id="add-attunement-prerequisite" placeholder="Optional, e.g. a Spellcaster">
+            </div>
+            <div class="modal-field">
+              <label for="add-reveal">Special reveal conditions</label>
+              <textarea id="add-reveal" rows="2" placeholder="Optional"></textarea>
+            </div>
+            <div class="modal-field">
               <label for="add-author">Author</label>
               <input type="text" id="add-author" list="author-suggestions" autocomplete="off" placeholder="Optional">
               <datalist id="author-suggestions"></datalist>
@@ -513,6 +542,7 @@ th.sort-desc::after { content: '▼'; }
             </div>
           </div>
           <div class="modal-actions modal-actions--span">
+            <span id="add-item-error" class="status err" role="alert"></span>
             <button type="button" id="add-modal-cancel">Cancel</button>
             <button type="submit" class="primary" id="add-modal-submit">Add to table</button>
           </div>
@@ -523,12 +553,16 @@ th.sort-desc::after { content: '▼'; }
 </div>
 
 <script src="assets/js/loot-gsb-import.js"></script>
-<script>
+<script type="module">
+import {
+  SCHEMA_VERSION, RARITIES, RARITY_TO_TIER, REWARD_TYPES, catalogVersions,
+  normalizeLootItem, validateAndNormalizeLootTable
+} from './assets/js/loot-catalog.mjs';
+
 (function () {
   'use strict';
 
   var API = '/api/loot-table';
-  var RARITIES = ['Unknown', 'Mundane', 'Common', 'Uncommon', 'Rare', 'Very Rare', 'Legendary'];
   var CATEGORIES = [
     'Adventuring Gear', 'Armor', 'Book', 'Potion', 'Quest Hook', 'Ring', 'Treasure', 'Weapon', 'Wondrous Item'
   ];
@@ -536,6 +570,7 @@ th.sort-desc::after { content: '▼'; }
 
   /** Full document from GET (items + optional by_tier, meta). */
   var doc = { items: [] };
+  var catalogEtag = null;
   var filter = '';
   /** Empty string = all categories */
   var categoryFilter = '';
@@ -562,19 +597,8 @@ th.sort-desc::after { content: '▼'; }
 
   var $ = function (id) { return document.getElementById(id); };
 
-  var RARITY_TO_TIER_FALLBACK = {
-    Unknown: 0,
-    Mundane: 0,
-    Common: 1,
-    Uncommon: 2,
-    Rare: 3,
-    'Very Rare': 4,
-    Legendary: 5
-  };
-
   function rarityToTier(rarity) {
-    var map = (Imp && Imp.RARITY_TO_TIER) || RARITY_TO_TIER_FALLBACK;
-    var t = map[rarity];
+    var t = RARITY_TO_TIER[rarity];
     return typeof t === 'number' ? t : 1;
   }
 
@@ -776,6 +800,7 @@ th.sort-desc::after { content: '▼'; }
         return av < bv ? -1 : av > bv ? 1 : 0;
       case 'name':
       case 'category':
+      case 'rewardType':
       case 'description':
       case 'properties':
       case 'requirements':
@@ -914,10 +939,12 @@ th.sort-desc::after { content: '▼'; }
     return String(properties);
   }
 
-  function itemsToCsv(items) {
+  function itemsToCsv(items, versions) {
     var headers = [
       'id', 'name', 'icon', 'rarity', 'category', 'value',
-      'description', 'weight', 'properties', 'requirements', 'author', 'archived'
+      'description', 'weight', 'properties', 'requirements', 'author', 'archived',
+      'rewardType', 'concreteBaseForm', 'rulesText', 'attunementRequired', 'attunementPrerequisite',
+      'specialRevealConditions', 'schemaVersion', 'contentRevision'
     ];
     var lines = [headers.join(',')];
     items.forEach(function (it) {
@@ -933,30 +960,45 @@ th.sort-desc::after { content: '▼'; }
         flattenProperties(it.properties),
         it.requirements,
         it.author,
-        isArchived(it) ? 'true' : 'false'
+        isArchived(it) ? 'true' : 'false',
+        it.rewardType,
+        it.concreteBaseForm,
+        it.rulesText,
+        it.attunement?.required,
+        it.attunement?.prerequisite,
+        it.specialRevealConditions,
+        versions.schemaVersion,
+        versions.contentRevision
       ].map(csvEscape).join(','));
     });
     return lines.join('\r\n');
   }
 
-  function exportShownItems(format) {
-    var items = displayedItems();
-    if (!items.length) {
+  async function exportShownItems(format) {
+    var shown = displayedItems();
+    if (!shown.length) {
       setStatus('Nothing to export: no rows match the current filters', 'err');
       return;
     }
-    var stamp = exportDateStamp();
-    if (format === 'csv') {
-      downloadBlob('loot-export-' + stamp + '.csv', 'text/csv;charset=utf-8', itemsToCsv(items));
-      setStatus('Exported ' + items.length + ' item(s) as CSV', 'ok');
+    var result = validateAndNormalizeLootTable({ items: shown });
+    if (!result.ok) {
+      setStatus('Export failed: ' + result.errors[0], 'err');
       return;
     }
-    downloadBlob(
-      'loot-export-' + stamp + '.json',
-      'application/json',
-      JSON.stringify({ items: items }, null, 2)
-    );
-    setStatus('Exported ' + items.length + ' item(s) as JSON', 'ok');
+    var items = result.data.items;
+    try {
+      var versions = await catalogVersions(items);
+      var stamp = exportDateStamp();
+      if (format === 'csv') {
+        downloadBlob('loot-export-' + stamp + '.csv', 'text/csv;charset=utf-8', itemsToCsv(items, versions));
+      } else {
+        downloadBlob('loot-export-' + stamp + '.json', 'application/json',
+          JSON.stringify({ ...versions, items }, null, 2));
+      }
+      setStatus('Exported ' + items.length + ' item(s) as ' + format.toUpperCase(), 'ok');
+    } catch (error) {
+      setStatus('Export failed: ' + error.message, 'err');
+    }
   }
 
   function rarityOptions(selected) {
@@ -993,7 +1035,8 @@ th.sort-desc::after { content: '▼'; }
         '<td><input type="text" data-f="icon" placeholder="Image URL" value="' + String(it.icon || '').replace(/"/g, '&quot;') + '"></td>' +
         '<td><select data-f="rarity">' + rarityOptions(it.rarity || 'Common') + '</select></td>' +
         '<td><select data-f="category">' + categoryOptions(it.category || 'Adventuring Gear') + '</select></td>' +
-        '<td class="col-value"><input type="number" class="no-spin" data-f="value" step="any" value="' + (it.value != null ? it.value : 0) + '"></td>' +
+        '<td>' + REWARD_TYPES[it.rewardType] + '</td>' +
+        '<td class="col-value"><input type="number" class="no-spin" data-f="value" min="0" required step="any" value="' + (Number.isFinite(it.value) ? it.value : '') + '"></td>' +
         '<td><input type="text" data-f="description" value="' + String(it.description || '').replace(/"/g, '&quot;') + '"></td>' +
         '<td class="narrow"><input type="number" class="no-spin" data-f="weight" step="any" value="' + (it.weight != null && it.weight !== '' ? it.weight : '') + '"></td>' +
         '<td><input type="text" data-f="properties" value="' + propsDisplay(it.properties).replace(/"/g, '&quot;').replace(/\n/g, ' · ') + '"></td>' +
@@ -1011,7 +1054,7 @@ th.sort-desc::after { content: '▼'; }
         function sync() {
           var row = itemById(rid);
           if (!row) return;
-          if (f === 'value') row.value = Number(inp.value);
+          if (f === 'value') row.value = inp.valueAsNumber;
           else if (f === 'name') row.name = inp.value;
           else if (f === 'rarity') {
             row.rarity = inp.value;
@@ -1069,6 +1112,9 @@ th.sort-desc::after { content: '▼'; }
   }
 
   function populateAddModalSelects() {
+    $('add-reward-type').innerHTML = Object.entries(REWARD_TYPES).map(function ([value, label]) {
+      return '<option value="' + value + '">' + label + '</option>';
+    }).join('');
     $('add-rarity').innerHTML = RARITIES.map(function (r) {
       return '<option value="' + r.replace(/"/g, '&quot;') + '">' + r + '</option>';
     }).join('');
@@ -1094,7 +1140,42 @@ th.sort-desc::after { content: '▼'; }
     img.src = url;
   }
 
+  function fillRewardFields(item) {
+    $('add-reward-type').value = item.rewardType ?? 'unclassified';
+    $('add-base-form').value = item.concreteBaseForm ?? '';
+    $('add-rules').value = item.rulesText ?? '';
+    $('add-attunement').value = item.attunement ? (item.attunement.required ? 'yes' : 'no') : '';
+    $('add-attunement-prerequisite').value = item.attunement?.prerequisite ?? '';
+    $('add-reveal').value = item.specialRevealConditions ?? '';
+    $('add-item-error').textContent = '';
+    updatePrerequisiteInput();
+  }
+
+  function updatePrerequisiteInput() {
+    $('add-attunement-prerequisite').disabled = $('add-attunement').value !== 'yes';
+  }
+
+  function rewardFieldsFromForm() {
+    var attunement = null;
+    var answer = $('add-attunement').value;
+    if (answer) {
+      attunement = { required: answer === 'yes' };
+      var prerequisite = $('add-attunement-prerequisite').value.trim();
+      if (attunement.required && prerequisite) attunement.prerequisite = prerequisite;
+    }
+    return {
+      rewardType: $('add-reward-type').value,
+      concreteBaseForm: $('add-base-form').value,
+      rulesText: $('add-rules').value,
+      attunement: attunement,
+      specialRevealConditions: $('add-reveal').value
+    };
+  }
+
+  $('add-attunement').addEventListener('change', updatePrerequisiteInput);
+
   function openAddModal() {
+    fillRewardFields({});
     addModalEditingId = null;
     $('add-modal-title').textContent = 'Add item';
     $('add-modal-submit').textContent = 'Add to table';
@@ -1120,6 +1201,7 @@ th.sort-desc::after { content: '▼'; }
     var it = itemById(id);
     if (!it) return;
     addModalEditingId = Number(it.id);
+    fillRewardFields(it);
     $('add-modal-title').textContent = 'Edit item';
     $('add-modal-submit').textContent = 'Save changes';
     $('add-name').value = it.name || '';
@@ -1158,6 +1240,7 @@ th.sort-desc::after { content: '▼'; }
       requirements: $('add-requirements').value,
       author: $('add-author').value,
       archived: $('add-archived').checked,
+      ...rewardFieldsFromForm(),
       hasFile: !!(fileInput.files && fileInput.files.length)
     });
   }
@@ -1216,7 +1299,11 @@ th.sort-desc::after { content: '▼'; }
         setStatus('Import failed: invalid JSON', 'err');
         return;
       }
-      var result = Imp.mergeImportIntoDoc(doc, payload);
+      if (payload?.schemaVersion !== undefined && payload.schemaVersion !== SCHEMA_VERSION) {
+        setStatus('Import failed: unsupported catalog schemaVersion', 'err');
+        return;
+      }
+      var result = Imp.mergeImportIntoDoc(doc, payload, normalizeLootItem);
       if (!result.ok) {
         var detail = (result.errors && result.errors.length)
           ? result.errors.slice(0, 5).join('; ')
@@ -1227,9 +1314,6 @@ th.sort-desc::after { content: '▼'; }
       var msg =
         'Added: ' + result.added +
         '. Skipped duplicates: ' + result.skipped + '.';
-      if (result.errors && result.errors.length) {
-        msg += ' (' + result.errors.length + ' row warning(s))';
-      }
       setStatus(msg, 'ok');
       pageIndex = Number.MAX_SAFE_INTEGER;
       refreshAuthorDatalist();
@@ -1290,79 +1374,50 @@ th.sort-desc::after { content: '▼'; }
 
   $('add-item-form').addEventListener('submit', function (e) {
     e.preventDefault();
-    var name = ($('add-name').value || '').trim();
-    if (!name) {
-      $('add-name').focus();
-      return;
-    }
-    var rarity = $('add-rarity').value;
-    var category = $('add-category').value;
-    var value = Number($('add-value').value) || 0;
-    var description = $('add-description').value || '';
-    var propertiesRaw = $('add-properties').value || '';
-    var requirements = ($('add-requirements').value || '').trim();
-    var author = normalizeAuthor($('add-author').value);
-    var archived = $('add-archived').checked;
-    var wv = String($('add-weight').value || '').trim();
-    var ic = ($('add-icon').value || '').trim();
-
-    if (addModalEditingId != null) {
-      var row = itemById(addModalEditingId);
-      if (!row) {
-        closeAddModal();
-        return;
-      }
-      row.name = name;
-      row.rarity = rarity;
-      row.tier = rarityToTier(rarity);
-      row.category = category;
-      row.value = value;
-      row.description = description;
-      var propsParsed = parsePropertiesInput(propertiesRaw, row.properties);
-      if (propsParsed === undefined || propsParsed === '') delete row.properties;
-      else row.properties = propsParsed;
-      if (requirements) row.requirements = requirements;
-      else delete row.requirements;
-      delete row.requirement;
-      row.author = author;
-      if (archived) row.archived = true;
-      else delete row.archived;
-      if (wv !== '') {
-        var nw = Number(wv);
-        if (!Number.isNaN(nw)) row.weight = nw;
-      } else {
-        delete row.weight;
-      }
-      if (ic) row.icon = ic;
-      else delete row.icon;
+    var existing = addModalEditingId == null ? null : itemById(addModalEditingId);
+    if (addModalEditingId != null && !existing) {
       closeAddModal();
-      refreshAuthorDatalist();
-      render();
       return;
     }
-
-    var item = {
-      id: nextId(),
-      name: name,
-      rarity: rarity,
-      category: category,
-      value: value,
-      description: description,
-      author: author,
-      tier: rarityToTier(rarity)
+    var candidate = {
+      ...existing,
+      ...rewardFieldsFromForm(),
+      id: existing ? existing.id : nextId(),
+      name: $('add-name').value,
+      rarity: $('add-rarity').value,
+      category: $('add-category').value,
+      value: $('add-value').valueAsNumber,
+      description: $('add-description').value,
+      author: normalizeAuthor($('add-author').value),
+      archived: $('add-archived').checked
     };
-    if (propertiesRaw.trim()) item.properties = propertiesRaw;
-    if (requirements) item.requirements = requirements;
-    if (archived) item.archived = true;
-    if (wv !== '') {
-      var nw2 = Number(wv);
-      if (!Number.isNaN(nw2)) item.weight = nw2;
+    var properties = parsePropertiesInput($('add-properties').value, existing?.properties);
+    var requirements = $('add-requirements').value.trim();
+    var weight = $('add-weight').valueAsNumber;
+    var icon = $('add-icon').value.trim();
+    if (properties) candidate.properties = properties;
+    else delete candidate.properties;
+    if (requirements) candidate.requirements = requirements;
+    else delete candidate.requirements;
+    delete candidate.requirement;
+    if (Number.isFinite(weight)) candidate.weight = weight;
+    else if (typeof candidate.weight !== 'string' || Number.isFinite(Number(candidate.weight))) delete candidate.weight;
+    if (icon) candidate.icon = icon;
+    else delete candidate.icon;
+
+    var result = normalizeLootItem(candidate);
+    if (result.errors) {
+      $('add-item-error').textContent = result.errors.join('. ');
+      return;
     }
-    if (ic) item.icon = ic;
-    doc.items.push(item);
-    setLastAuthor(author);
+    if (existing) {
+      doc.items[doc.items.indexOf(existing)] = result.item;
+    } else {
+      doc.items.push(result.item);
+      setLastAuthor(candidate.author);
+      pageIndex = Number.MAX_SAFE_INTEGER;
+    }
     closeAddModal();
-    pageIndex = Number.MAX_SAFE_INTEGER;
     refreshAuthorDatalist();
     render();
   });
@@ -1416,45 +1471,37 @@ th.sort-desc::after { content: '▼'; }
     render();
   });
 
-  $('btn-save').addEventListener('click', function () {
+  $('btn-save').addEventListener('click', async function () {
+    var result = validateAndNormalizeLootTable(doc);
+    if (!result.ok) {
+      setStatus('Save failed: ' + result.errors[0], 'err');
+      return;
+    }
     var btn = this;
     btn.disabled = true;
     setStatus('Saving…', '');
-    var repaired = 0;
-    if (Imp && typeof Imp.repairMissingValues === 'function') {
-      var stats = Imp.repairMissingValues(doc);
-      repaired = stats && stats.repaired ? stats.repaired : 0;
+    try {
+      var headers = { 'Content-Type': 'application/json' };
+      if (catalogEtag) headers['If-Match'] = catalogEtag;
+      var res = await fetch(API, { method: 'PUT', headers: headers, body: JSON.stringify(result.data) });
+      var body = await res.json();
+      if (!res.ok) {
+        setStatus('Save failed: ' + (body.errors?.[0] || body.error || res.statusText), 'err');
+        return;
+      }
+      catalogEtag = res.headers.get('ETag');
+      setStatus('Saved (' + body.itemCount + ' items).', 'ok');
+    } catch (error) {
+      setStatus('Save failed: ' + error.message, 'err');
+    } finally {
+      btn.disabled = false;
     }
-    fetch(API, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(doc)
-    })
-      .then(function (res) { return res.json().then(function (body) { return { res: res, body: body }; }); })
-      .then(function (x) {
-        if (!x.res.ok) {
-          var err = (x.body && x.body.errors && x.body.errors.join('; ')) || (x.body && x.body.error) || x.res.statusText;
-          setStatus('Save failed: ' + err, 'err');
-          return;
-        }
-        var countPart = x.body.itemCount != null ? x.body.itemCount + ' items' : 'ok';
-        var msg = 'Saved (' + countPart + ').';
-        if (repaired > 0) {
-          msg += ' Repaired ' + repaired + ' legacy missing values to 0 gp.';
-        }
-        setStatus(msg, 'ok');
-      })
-      .catch(function () {
-        setStatus('Save failed: network error', 'err');
-      })
-      .then(function () {
-        btn.disabled = false;
-      });
   });
 
   fetch(API, { cache: 'no-cache' })
     .then(function (res) {
       if (!res.ok) throw new Error(res.statusText);
+      catalogEtag = res.headers.get('ETag');
       return res.json();
     })
     .then(function (json) {

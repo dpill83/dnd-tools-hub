@@ -181,46 +181,6 @@
     );
   }
 
-  /**
-   * Normalize a generic loot-table item without assigning id.
-   * Strips icon if present is not required — leave as-is for generic imports.
-   */
-  function normalizeLootItem(raw) {
-    if (!raw || typeof raw !== 'object') {
-      return { ok: false, error: 'item must be an object' };
-    }
-    var name = typeof raw.name === 'string' ? raw.name.trim() : '';
-    if (!name) return { ok: false, error: 'missing name' };
-
-    var rarity = typeof raw.rarity === 'string' ? raw.rarity.trim() : '';
-    if (ALLOWED_RARITIES.indexOf(rarity) === -1) {
-      return { ok: false, error: 'invalid rarity "' + rarity + '"' };
-    }
-
-    var category = typeof raw.category === 'string' ? raw.category.trim() : '';
-    if (!category) return { ok: false, error: 'missing category' };
-
-    var valueNum = Number(raw.value);
-    if (Number.isNaN(valueNum) || typeof raw.value === 'boolean') {
-      return { ok: false, error: 'invalid value' };
-    }
-
-    var item = Object.assign({}, raw);
-    item.name = name;
-    item.rarity = rarity;
-    item.category = category;
-    item.value = valueNum;
-    item.tier = RARITY_TO_TIER[rarity];
-    delete item.id;
-
-    if (item.requirement != null && item.requirements == null) {
-      item.requirements = item.requirement;
-      delete item.requirement;
-    }
-
-    return { ok: true, item: item };
-  }
-
   function maxItemId(items) {
     var max = -1;
     for (var i = 0; i < items.length; i++) {
@@ -283,89 +243,75 @@
     return doc;
   }
 
-  /**
-   * Parse payload → normalize → validate → dedupe by name → assign IDs → append → rebuild meta.
-   * @returns {{ ok: true, added: number, skipped: number, errors: string[] } | { ok: false, error: string, errors?: string[] }}
-   */
-  function mergeImportIntoDoc(doc, payload) {
-    if (!doc || typeof doc !== 'object') {
-      return { ok: false, error: 'doc must be an object' };
+  /** Preserve catalog IDs and allocate new ones only for source records without one. */
+  function mergeImportIntoDoc(doc, payload, normalizeLootItem) {
+    var itemsIn = Array.isArray(payload) ? payload : payload && payload.items;
+    if (!Array.isArray(itemsIn) || !itemsIn.length) {
+      return { ok: false, error: 'Expected a non-empty array of loot items' };
     }
-    if (!Array.isArray(doc.items)) doc.items = [];
-
+    var useGriffons = isGriffonsPayload(payload) ||
+      (Array.isArray(payload) && itemsIn[0] && typeof itemsIn[0].type === 'string' && !itemsIn[0].category);
     var errors = [];
     var mapped = [];
-    var itemsIn;
-    var mapper;
-
-    if (isGriffonsPayload(payload)) {
-      itemsIn = payload.items;
-      mapper = mapGriffonsItem;
-    } else if (isLootPayload(payload)) {
-      itemsIn = payload.items;
-      mapper = normalizeLootItem;
-    } else if (Array.isArray(payload)) {
-      itemsIn = payload;
-      mapper =
-        payload[0] && typeof payload[0].type === 'string' && !payload[0].category
-          ? mapGriffonsItem
-          : normalizeLootItem;
-    } else {
-      return { ok: false, error: 'Unrecognized JSON shape (expected Griffon or loot-table items)' };
-    }
-
-    for (var i = 0; i < itemsIn.length; i++) {
-      var result = mapper(itemsIn[i]);
-      if (!result.ok) {
-        errors.push('items[' + i + ']: ' + result.error);
-        if (errors.length > 50) {
-          errors.push('…too many errors, stopping');
-          break;
+    for (var i = 0; i < itemsIn.length && errors.length < 50; i++) {
+      var raw = itemsIn[i];
+      if (useGriffons) {
+        var source = mapGriffonsItem(raw);
+        if (!source.ok) {
+          errors.push('items[' + i + ']: ' + source.error);
+          continue;
         }
-        continue;
+        raw = source.item;
+      } else if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        raw = Object.assign({}, raw);
+        if (raw.requirement != null && raw.requirements == null) {
+          raw.requirements = raw.requirement;
+          delete raw.requirement;
+        }
+        if (raw.value == null || (typeof raw.value === 'string' && !raw.value.trim())) raw.value = 0;
       }
-      mapped.push(result.item);
+      var result = normalizeLootItem(raw, { allowMissingId: true });
+      if (result.errors) errors.push('items[' + i + ']: ' + result.errors.join(', '));
+      else mapped.push(result.item);
     }
+    if (errors.length) return { ok: false, error: 'Validation failed', errors: errors };
 
-    if (!mapped.length && errors.length) {
-      return { ok: false, error: 'Validation failed', errors: errors };
-    }
-
-    var existingNames = {};
-    for (var e = 0; e < doc.items.length; e++) {
-      var n = normalizeName(doc.items[e] && doc.items[e].name);
-      if (n) existingNames[n] = true;
-    }
-
+    var byId = new Map(doc.items.map(function (item) { return [Number(item.id), item]; }));
+    var names = new Set(doc.items.map(function (item) { return normalizeName(item.name); }));
     var toAdd = [];
     var skipped = 0;
-    var batchNames = {};
-    for (var m = 0; m < mapped.length; m++) {
-      var key = normalizeName(mapped[m].name);
-      if (!key || existingNames[key] || batchNames[key]) {
+    for (var item of mapped) {
+      if (item.id === undefined) continue;
+      var existing = byId.get(item.id);
+      if (existing) {
+        if (normalizeName(existing.name) !== normalizeName(item.name)) {
+          return { ok: false, error: 'ID ' + item.id + ' belongs to "' + existing.name + '"' };
+        }
+        skipped++;
+      } else {
+        byId.set(item.id, item);
+        names.add(normalizeName(item.name));
+        toAdd.push(item);
+      }
+    }
+
+    var nextId = Math.max(maxItemId(doc.items), maxItemId(toAdd)) + 1;
+    for (var newItem of mapped) {
+      if (newItem.id !== undefined) continue;
+      var key = normalizeName(newItem.name);
+      if (names.has(key)) {
         skipped++;
         continue;
       }
-      batchNames[key] = true;
-      toAdd.push(mapped[m]);
+      if (!Number.isSafeInteger(nextId)) return { ok: false, error: 'No usable item IDs remain' };
+      newItem.id = nextId++;
+      names.add(key);
+      toAdd.push(newItem);
     }
 
-    var nextId = maxItemId(doc.items) + 1;
-    if (nextId < 0) nextId = 0;
-
-    for (var a = 0; a < toAdd.length; a++) {
-      toAdd[a].id = nextId++;
-      doc.items.push(toAdd[a]);
-    }
-
+    doc.items = doc.items.concat(toAdd);
     rebuildMeta(doc);
-
-    return {
-      ok: true,
-      added: toAdd.length,
-      skipped: skipped,
-      errors: errors,
-    };
+    return { ok: true, added: toAdd.length, skipped: skipped };
   }
 
   function formatPropertiesForEditor(properties) {
@@ -394,56 +340,6 @@
     return desc || props || '';
   }
 
-  /**
-   * Set value to 0 only when missing, null, or blank string.
-   * Leaves nonblank invalid values alone for the API validator to reject.
-   * @returns {{ repaired: number, missing: number, nullish: number, blank: number, skippedInvalid: number }}
-   */
-  function repairMissingValues(doc) {
-    var stats = {
-      repaired: 0,
-      missing: 0,
-      nullish: 0,
-      blank: 0,
-      skippedInvalid: 0,
-    };
-    var items = Array.isArray(doc && doc.items) ? doc.items : [];
-
-    for (var i = 0; i < items.length; i++) {
-      var item = items[i];
-      if (!item || typeof item !== 'object') continue;
-
-      var hasValue = Object.prototype.hasOwnProperty.call(item, 'value');
-      if (!hasValue) {
-        item.value = 0;
-        stats.missing++;
-        stats.repaired++;
-        continue;
-      }
-
-      if (item.value === null || item.value === undefined) {
-        item.value = 0;
-        stats.nullish++;
-        stats.repaired++;
-        continue;
-      }
-
-      if (typeof item.value === 'string' && item.value.trim() === '') {
-        item.value = 0;
-        stats.blank++;
-        stats.repaired++;
-        continue;
-      }
-
-      // Nonblank but still invalid for the validator (boolean, NaN, object, etc.)
-      if (typeof item.value === 'boolean' || Number.isNaN(Number(item.value))) {
-        stats.skippedInvalid++;
-      }
-    }
-
-    return stats;
-  }
-
   var api = {
     ALLOWED_RARITIES: ALLOWED_RARITIES,
     RARITY_TO_TIER: RARITY_TO_TIER,
@@ -452,11 +348,9 @@
     mapGriffonsItem: mapGriffonsItem,
     isGriffonsPayload: isGriffonsPayload,
     isLootPayload: isLootPayload,
-    normalizeLootItem: normalizeLootItem,
     maxItemId: maxItemId,
     rebuildMeta: rebuildMeta,
     mergeImportIntoDoc: mergeImportIntoDoc,
-    repairMissingValues: repairMissingValues,
     itemDescriptionText: itemDescriptionText,
     itemPropertiesText: itemPropertiesText,
     itemBodyText: itemBodyText,
