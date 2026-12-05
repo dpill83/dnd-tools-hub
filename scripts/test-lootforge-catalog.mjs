@@ -384,3 +384,59 @@ test('starter pool update changes only the reviewed wording and keeps IDs, names
   const derived = await deriveCatalog({ items: updated.items });
   assert.equal(derived.eligibleItems.length, 20);
 });
+
+test('nonmagical is a reviewed type that saves, imports and exports, and never enters the pool', async () => {
+  // A plain mundane item needs no magic-reward fields.
+  const rope = { id: 1874, name: 'Hempen Rope (50 feet)', rarity: 'Mundane', category: 'Adventuring Gear',
+    value: 1, rewardType: 'nonmagical' };
+  const normalized = normalizeLootItem(rope);
+  assert.ok(normalized.item, String(normalized.errors));
+  assert.equal(normalized.item.rewardType, 'nonmagical');
+  assert.equal(isEligibleReward(normalized.item), false);
+  // Even a complete record is excluded once marked non-magical.
+  const complete = normalizeLootItem({ ...scroll, rewardType: 'nonmagical' }).item;
+  assert.equal(isEligibleReward(complete), false);
+  // Unknown values are still refused.
+  for (const rewardType of ['Nonmagical', 'non-magical', 'mundane', '', null]) {
+    assert.equal(validateAndNormalizeLootTable({ items: [{ ...rope, rewardType }] }).ok, false, String(rewardType));
+  }
+
+  // Save: reclassifying an unclassified item leaves the pool and eligibleRevision alone.
+  const bucket = memoryBucket(baseCatalog());
+  const { put, read } = api(bucket);
+  const before = await read('');
+  const edited = clone(before.body);
+  edited.items.find((item) => item.id === 5).rewardType = 'nonmagical';
+  edited.items.push(rope);
+  const save = await put(edited, before.tag);
+  assert.equal(save.status, 200, await save.clone().text());
+  const receipt = await save.json();
+  assert.equal(receipt.eligibleRevision, before.body.eligibleRevision);
+  assert.notEqual(receipt.contentRevision, before.body.contentRevision);
+  const after = await read('');
+  assert.equal(after.body.items.find((item) => item.id === 5).rewardType, 'nonmagical');
+  assert.deepEqual(after.body.eligibleItems.map((item) => item.id), [1873]);
+  const rewards = await read('?view=rewards');
+  assert.deepEqual(rewards.body.eligibleItems.map((item) => item.id), [1873]);
+  assert.equal(rewards.body.eligibleRevision, before.body.eligibleRevision);
+  // Save validation still rejects an unknown value.
+  const bad = clone(after.body);
+  bad.items[0].rewardType = 'magic';
+  assert.equal((await put(bad, after.tag)).status, 400);
+
+  // Export, then import: new rows are added, an existing ID is updated in place.
+  const versions = await catalogVersions(after.body.items);
+  assert.equal(versions.eligibleRevision, before.body.eligibleRevision);
+  const exported = JSON.parse(JSON.stringify({ ...versions, items: after.body.items }));
+  const fresh = { items: [] };
+  assert.equal(importer.mergeImportIntoDoc(fresh, exported, normalizeLootItem).added, after.body.items.length);
+  assert.deepEqual(await catalogVersions(fresh.items), versions);
+  assert.equal(fresh.items.find((item) => item.id === 1874).rewardType, 'nonmagical');
+
+  const existing = { items: baseCatalog().items.map((raw) => normalizeLootItem(raw).item) };
+  const update = importer.mergeImportIntoDoc(existing, { items: [{ ...legacy, rewardType: 'nonmagical' }] }, normalizeLootItem);
+  assert.equal(update.ok, true);
+  assert.equal(update.updated, 1);
+  assert.equal(existing.items.find((item) => item.id === 5).rewardType, 'nonmagical');
+  assert.equal(importer.mergeImportIntoDoc(existing, { items: [{ ...legacy, rewardType: 'mundane' }] }, normalizeLootItem).ok, false);
+});

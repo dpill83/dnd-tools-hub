@@ -16,7 +16,10 @@ export const REWARD_TYPES = Object.freeze({
   unclassified: 'Unclassified',
   permanent: 'Permanent magic item',
   consumable: 'Consumable magic item',
+  nonmagical: 'Non-magical',
 });
+/** Reward types that put an item in the reward pool. The others never do. */
+const MAGIC_REWARD_TYPES = new Set(['permanent', 'consumable']);
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const trim = (value) => typeof value === 'string' ? value.trim() : '';
@@ -68,7 +71,7 @@ function rewardErrors(item) {
 }
 
 export function isEligibleReward(item) {
-  return isObject(item) && !item.archived && (item.rewardType === 'permanent' || item.rewardType === 'consumable')
+  return isObject(item) && !item.archived && MAGIC_REWARD_TYPES.has(item.rewardType)
     && rewardErrors(item).length === 0;
 }
 
@@ -119,7 +122,8 @@ export function normalizeLootItem(raw, { allowMissingId = false } = {}) {
   if (raw.archived === true) item.archived = true;
   else delete item.archived;
 
-  if (!errors.length && rewardType !== 'unclassified') errors.push(...rewardErrors(item));
+  // Only magic rewards must be complete; unclassified and non-magical items need not be.
+  if (!errors.length && MAGIC_REWARD_TYPES.has(rewardType)) errors.push(...rewardErrors(item));
   return errors.length ? { errors } : { item };
 }
 

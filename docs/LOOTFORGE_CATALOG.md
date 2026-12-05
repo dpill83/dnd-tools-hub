@@ -28,10 +28,10 @@ Any other `view` value returns 400.
   - View order and the `meta` and `by_tier` indexes do not affect it.
   - It changes on any item edit.
 - `eligibleRevision` is the same digest computed over `eligibleItems` only.
-  - Editing an unclassified or archived item leaves it unchanged.
+  - Editing an unclassified, non-magical or archived item leaves it unchanged. So does marking an unclassified item non-magical.
   - Editing, archiving, unarchiving or reclassifying an eligible item changes it.
   - Consumers should pin to this one.
-- `eligibleItems` contains the valid, complete, classified items whose `archived` flag is absent or false.
+- `eligibleItems` contains the valid, complete `permanent` and `consumable` items whose `archived` flag is absent or false.
 - `warnings` lists stored rows that fail validation, as `{ id, index, reasons }`.
   - Such rows stay in `items` unchanged and are left out of `eligibleItems`.
   - One bad row does not fail the request. It is normally empty.
@@ -48,22 +48,32 @@ Any other `view` value returns 400.
   - Saves refuse to remove an existing ID, rename it, or reuse an old one.
 - `name` is the canonical name. A saved item keeps its name. To rename, archive the item and add a new one.
 - `concreteBaseForm` is the item's physical form, such as `+2 longsword` or `pair of hand wraps`.
-  - A classified item needs at least two words.
+  - A permanent or consumable item needs at least two words.
   - Generic forms such as `weapon`, `shield, +2` or `armor (any)` are refused.
 - `rarity` uses LootForge's labels: Unknown, Mundane, Common, Uncommon, Rare, Very Rare, Legendary.
-  - Only Common through Legendary can be classified.
+  - Only Common through Legendary items can be permanent or consumable.
   - `tier` is derived from `rarity` (0 to 5).
 - `category` is the catalog's category label.
   - The labels in use are Adventuring Gear, Armor, Book, Potion, Quest Hook, Ring, Treasure, Weapon, and Wondrous Item.
   - Wands, staffs, rods and scrolls are currently filed as Wondrous Item.
-- `rewardType` is `permanent`, `consumable`, or `unclassified`.
-  - Older entries, and imports without the field, default to `unclassified`.
+- `rewardType` is one of four values. The editor shows them in this order:
+
+  | Value | Editor label | Meaning | In `eligibleItems` |
+  | --- | --- | --- | --- |
+  | `unclassified` | Unclassified | Not yet reviewed | Never |
+  | `permanent` | Permanent magic item | Reviewed magic reward that lasts | When complete and not archived |
+  | `consumable` | Consumable magic item | Reviewed magic reward used up on use | When complete and not archived |
+  | `nonmagical` | Non-magical | Reviewed, not a magic reward | Never |
+
+  - Older entries, and imports without the field, default to `unclassified`. Existing items were not changed when `nonmagical` was added.
+  - Save and import refuse any other value, including case or spelling variants such as `Non-magical` or `mundane`.
+  - Only `permanent` and `consumable` items must have the complete reward fields below. `unclassified` and `nonmagical` items may leave them empty and may have any rarity.
   - Classification describes the item's actual use. The uncommon Scroll of Mapping stays usable as a map and is permanent.
-- Classification is refused for:
+- `permanent` and `consumable` are refused for:
   - generic names such as `Weapon +2`, `Shield, +1`, `+2 Shield`, `Spell Scroll (1st Level)`, `Spell Scroll (Level 1)`, or any `(Any …)` variant
   - placeholder rules text
 - `rulesText` says how to use the item and what it does: actions, charges, durations, save DCs, targets and limits.
-  - A classified item needs at least six words.
+  - A permanent or consumable item needs at least six words.
   - It cannot start with a cross-reference such as "See DMG".
   - It cannot contain placeholders such as `TBD`, `TODO`, `placeholder` or `lorem ipsum`.
 - `attunement` is `{ "required": false }`, or `{ "required": true }` with an optional `prerequisite` string such as `"Spellcaster"`.
