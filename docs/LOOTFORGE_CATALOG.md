@@ -26,7 +26,7 @@ Open an item's ID in the [LootForge editor](https://dnd-tools-hub.pages.dev/tool
 
 JSON and CSV export the rows matching the editor filters, across all pages. Set Status to All and clear other filters for a full export. The exported revision describes the exported rows. CSV repeats the two version fields per row and flattens attunement into `attunementRequired` and `attunementPrerequisite` columns. JSON is the editor's import format.
 
-Catalog writes can provide the last GET's `ETag` as `If-Match`. A stale match returns HTTP 412. The editor sends this header so an older open edit cannot silently overwrite a newer save.
+Catalog writes can provide the last `LootForge-ETag` response header as `If-Match`. It carries the storage ETag through response compression. A stale match returns HTTP 412. The editor sends this header so an older open edit cannot silently overwrite a newer save.
 
 ## Starter pool
 

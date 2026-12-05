@@ -10,12 +10,13 @@ import {
 } from '../../tools/loot-box-tests/assets/js/loot-catalog.mjs';
 
 const R2_KEY = 'loot-table.json';
+const STORAGE_ETAG_HEADER = 'LootForge-ETag';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, PUT, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, If-Match',
-  'Access-Control-Expose-Headers': 'ETag',
+  'Access-Control-Expose-Headers': 'ETag, ' + STORAGE_ETAG_HEADER,
 };
 
 function withCors(headers = {}) {
@@ -27,6 +28,11 @@ function json(data, status = 200, headers = {}) {
     status,
     headers: withCors({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers }),
   });
+}
+
+function catalogHeaders(object) {
+  // Cloudflare can weaken the HTTP ETag when it compresses a response.
+  return { ETag: object.httpEtag, [STORAGE_ETAG_HEADER]: object.httpEtag };
 }
 
 export async function onRequestOptions() {
@@ -58,7 +64,7 @@ export async function onRequestGet(context) {
       ...data,
       ...await catalogVersions(data.items),
       eligibleItems: data.items.filter(isEligibleReward),
-    }, 200, { ETag: obj.httpEtag });
+    }, 200, catalogHeaders(obj));
   } catch (e) {
     const msg = String(e?.message || e || 'read failed');
     return json({ error: 'Failed to read loot table from R2', details: msg }, 502);
@@ -98,5 +104,5 @@ export async function onRequestPut(context) {
   }
 
   if (!stored) return json({ error: 'The catalog changed. Export your edits before reloading.' }, 412);
-  return json({ ok: true, itemCount: result.data.items.length, ...versions }, 200, { ETag: stored.httpEtag });
+  return json({ ok: true, itemCount: result.data.items.length, ...versions }, 200, catalogHeaders(stored));
 }

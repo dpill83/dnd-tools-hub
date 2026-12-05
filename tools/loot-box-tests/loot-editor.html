@@ -1489,7 +1489,7 @@ import {
         setStatus('Save failed: ' + (body.errors?.[0] || body.error || res.statusText), 'err');
         return;
       }
-      catalogEtag = res.headers.get('ETag');
+      catalogEtag = res.headers.get('LootForge-ETag');
       setStatus('Saved (' + body.itemCount + ' items).', 'ok');
     } catch (error) {
       setStatus('Save failed: ' + error.message, 'err');
@@ -1501,7 +1501,7 @@ import {
   fetch(API, { cache: 'no-cache' })
     .then(function (res) {
       if (!res.ok) throw new Error(res.statusText);
-      catalogEtag = res.headers.get('ETag');
+      catalogEtag = res.headers.get('LootForge-ETag');
       return res.json();
     })
     .then(function (json) {

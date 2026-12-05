@@ -108,7 +108,7 @@ async function main() {
   const response = await fetch(LIVE_ENDPOINT, request);
   if (!response.ok) throw new Error('Live GET failed: ' + response.status);
   const live = await response.json();
-  const etag = response.headers.get('ETag');
+  const etag = response.headers.get('LootForge-ETag');
   if (live.schemaVersion !== SCHEMA_VERSION || !etag || !live.contentRevision || !Array.isArray(live.eligibleItems)) {
     throw new Error('Deploy the catalog endpoint before seeding production');
   }

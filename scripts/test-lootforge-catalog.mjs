@@ -79,18 +79,22 @@ test('GET and conditional PUT use normalized data, matching revisions, and CORS'
   const initial = await initialResponse.json();
   assert.equal(initialResponse.status, 200);
   assert.equal(initialResponse.headers.get('Access-Control-Allow-Origin'), '*');
+  const initialEtag = initialResponse.headers.get('LootForge-ETag');
+  assert.equal(initialEtag, etag());
+  assert.match(initialResponse.headers.get('Access-Control-Expose-Headers'), /LootForge-ETag/);
   assert.match((await onRequestOptions()).headers.get('Access-Control-Allow-Methods'), /GET/);
   assert.deepEqual(initial.eligibleItems.map((item) => item.id), [1873]);
   assert.equal(initial.schemaVersion, 1);
   assert.match(initial.contentRevision, /^[a-f\d]{64}$/);
 
   initial.items[1].value = 40;
-  const save = await put(initial, initialResponse.headers.get('ETag'));
+  const save = await put(initial, initialEtag);
   assert.equal(save.status, 200);
+  assert.equal(save.headers.get('LootForge-ETag'), etag());
   const reloaded = await (await get()).json();
   assert.equal(reloaded.eligibleItems[0].value, 40);
   assert.equal(reloaded.contentRevision, (await save.json()).contentRevision);
   assert.notEqual(reloaded.contentRevision, initial.contentRevision);
-  assert.equal((await put(initial, initialResponse.headers.get('ETag'))).status, 412);
+  assert.equal((await put(initial, initialEtag)).status, 412);
   assert.equal((await put({ items: [{ ...scroll, rewardType: 'invalid' }] }, etag())).status, 400);
 });
