@@ -239,6 +239,17 @@ th.sort-desc::after { content: '▼'; }
 .add-modal-col .modal-field:last-child {
   margin-bottom: 0;
 }
+.add-more-details {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--border);
+  margin-top: 0.8rem;
+  padding-top: 0.6rem;
+}
+.add-more-details summary {
+  color: var(--gold-light);
+  cursor: pointer;
+}
+.add-more-details[open] summary { margin-bottom: 0.65rem; }
 .modal-actions--span {
   grid-column: 1 / -1;
   margin-top: 0.35rem;
@@ -474,16 +485,6 @@ th.sort-desc::after { content: '▼'; }
               <input type="text" id="add-name" data-reward-field="name" required autocomplete="off" placeholder="Item name">
             </div>
             <div class="modal-field">
-              <span class="label-like">Picture (optional)</span>
-              <input type="text" id="add-icon" autocomplete="off" placeholder="Image URL (https://… or /path/to.png)">
-              <p class="modal-hint">Paste a link to a hosted image, or pick a file below. Files are embedded as base64 in the saved JSON—use small images (under ~500&nbsp;KB) so the table stays fast.</p>
-              <input type="file" id="add-icon-file" accept="image/*">
-              <div class="modal-preview-wrap" id="add-modal-preview-wrap">
-                <img id="add-modal-preview" class="hidden" alt="Preview">
-              </div>
-              <button type="button" class="btn-text" id="add-icon-clear">Clear picture</button>
-            </div>
-            <div class="modal-field">
               <label for="add-rarity">Rarity</label>
               <select id="add-rarity" data-reward-field="rarity"></select>
             </div>
@@ -504,28 +505,12 @@ th.sort-desc::after { content: '▼'; }
               <label for="add-value">Value (gp)</label>
               <input type="number" id="add-value" class="no-spin" step="any" min="0" value="0" required>
             </div>
-            <div class="modal-field">
-              <label for="add-weight">Weight</label>
-              <input type="number" id="add-weight" class="no-spin" step="any" placeholder="Optional">
-            </div>
           </div>
           <div class="add-modal-col">
             <div class="modal-field">
-              <label for="add-description">Description</label>
-              <textarea id="add-description" rows="5" placeholder="Optional"></textarea>
-            </div>
-            <div class="modal-field">
-              <label for="add-properties">Properties</label>
-              <textarea id="add-properties" rows="4" placeholder="Optional"></textarea>
-            </div>
-            <div class="modal-field">
-              <label for="add-requirements">Requirements</label>
-              <input type="text" id="add-requirements" autocomplete="off" placeholder="Optional">
-            </div>
-            <div class="modal-field">
-              <label for="add-rules">Rules text</label>
-              <textarea id="add-rules" rows="4" data-reward-field="rulesText" aria-describedby="add-rules-hint"></textarea>
-              <p id="add-rules-hint" class="modal-hint reward-hint">What the item does in play. You can copy the rules from Description if they’re already there.</p>
+              <label for="add-rules">Description and rules</label>
+              <textarea id="add-rules" rows="5" data-reward-field="rulesText" aria-describedby="add-rules-hint"></textarea>
+              <p id="add-rules-hint" class="modal-hint reward-hint">Describe the item. For magic rewards, include what it does and when it applies.</p>
             </div>
             <div class="modal-field">
               <label for="add-attunement">Attunement</label>
@@ -535,26 +520,61 @@ th.sort-desc::after { content: '▼'; }
                 <option value="yes">Required</option>
               </select>
             </div>
-            <div class="modal-field">
+            <div class="modal-field hidden" id="add-prerequisite-field">
               <label for="add-attunement-prerequisite">Attunement prerequisite (optional)</label>
               <input type="text" id="add-attunement-prerequisite" data-reward-field="attunementPrerequisite" placeholder="e.g. Spellcaster">
             </div>
-            <div class="modal-field">
-              <label for="add-reveal">Special reveal conditions</label>
-              <textarea id="add-reveal" rows="2" placeholder="Optional"></textarea>
-            </div>
-            <div class="modal-field">
-              <label for="add-author">Author</label>
-              <input type="text" id="add-author" list="author-suggestions" autocomplete="off" placeholder="Optional">
-              <datalist id="author-suggestions"></datalist>
-            </div>
-            <div class="modal-field modal-field--checkbox">
-              <label for="add-archived">
-                <input type="checkbox" id="add-archived">
-                Archived (hidden from rolls and pack search)
-              </label>
-            </div>
           </div>
+          <details id="add-more-details" class="add-more-details">
+            <summary>More details</summary>
+            <div class="add-modal-grid">
+              <div class="add-modal-col">
+                <div class="modal-field">
+                  <span class="label-like">Picture (optional)</span>
+                  <input type="text" id="add-icon" autocomplete="off" placeholder="Image URL (https://… or /path/to.png)">
+                  <p class="modal-hint">Paste a link to a hosted image, or pick a file below. Files are embedded as base64 in the saved JSON—use small images (under ~500&nbsp;KB) so the table stays fast.</p>
+                  <input type="file" id="add-icon-file" accept="image/*">
+                  <div class="modal-preview-wrap" id="add-modal-preview-wrap">
+                    <img id="add-modal-preview" class="hidden" alt="Preview">
+                  </div>
+                  <button type="button" class="btn-text" id="add-icon-clear">Clear picture</button>
+                </div>
+                <div class="modal-field">
+                  <label for="add-weight">Weight</label>
+                  <input type="number" id="add-weight" class="no-spin" step="any" placeholder="Optional">
+                </div>
+                <div class="modal-field">
+                  <label for="add-author">Author</label>
+                  <input type="text" id="add-author" list="author-suggestions" autocomplete="off" placeholder="Optional">
+                  <datalist id="author-suggestions"></datalist>
+                </div>
+              </div>
+              <div class="add-modal-col">
+                <div class="modal-field hidden" id="add-original-description-field">
+                  <label for="add-description">Earlier display description</label>
+                  <textarea id="add-description" rows="3"></textarea>
+                </div>
+                <div class="modal-field">
+                  <label for="add-properties">Properties</label>
+                  <textarea id="add-properties" rows="3" placeholder="Optional"></textarea>
+                </div>
+                <div class="modal-field">
+                  <label for="add-requirements">Other requirements</label>
+                  <input type="text" id="add-requirements" autocomplete="off" placeholder="e.g. Knows Dwarven">
+                </div>
+                <div class="modal-field">
+                  <label for="add-reveal">Special reveal conditions</label>
+                  <textarea id="add-reveal" rows="2" placeholder="Optional"></textarea>
+                </div>
+                <div class="modal-field modal-field--checkbox">
+                  <label for="add-archived">
+                    <input type="checkbox" id="add-archived">
+                    Archived (hidden from rolls and pack search)
+                  </label>
+                </div>
+              </div>
+            </div>
+          </details>
           <div class="modal-actions modal-actions--span">
             <span id="add-item-error" class="status err" role="alert"></span>
             <button type="button" id="add-modal-cancel">Cancel</button>
@@ -570,7 +590,8 @@ th.sort-desc::after { content: '▼'; }
 <script type="module">
 import {
   SCHEMA_VERSION, RARITIES, RARITY_TO_TIER, REWARD_TYPES, canonicalJson, catalogContinuityErrors,
-  catalogVersions, exportRevision, nextItemId, normalizeLootItem, validateAndNormalizeLootTable
+  catalogVersions, exportRevision, nextItemId, normalizeLootItem, splitAttunementRequirements,
+  validateAndNormalizeLootTable
 } from './assets/js/loot-catalog.mjs';
 
 (function () {
@@ -1181,12 +1202,21 @@ import {
   }
 
   function fillRewardFields(item) {
+    var legacy = splitAttunementRequirements(item.requirements ?? item.requirement);
+    var attunement = item.attunement ?? legacy.attunement;
+    var description = String(item.description ?? '');
+    var rules = String(item.rulesText ?? '');
+    var separateDescription = Boolean(rules && description.trim() && rules.trim() !== description.trim());
     $('add-reward-type').value = item.rewardType ?? 'unclassified';
     $('add-base-form').value = item.concreteBaseForm ?? '';
-    $('add-rules').value = item.rulesText ?? '';
-    $('add-attunement').value = item.attunement ? (item.attunement.required ? 'yes' : 'no') : '';
-    $('add-attunement-prerequisite').value = item.attunement?.prerequisite ?? '';
+    $('add-rules').value = rules || description;
+    $('add-description').value = separateDescription ? description : '';
+    $('add-original-description-field').classList.toggle('hidden', !separateDescription);
+    $('add-attunement').value = attunement ? (attunement.required ? 'yes' : 'no') : '';
+    $('add-attunement-prerequisite').value = attunement?.prerequisite ?? '';
+    $('add-requirements').value = legacy.other;
     $('add-reveal').value = item.specialRevealConditions ?? '';
+    $('add-more-details').open = false;
     showRewardFieldErrors();
     $('add-item-error').textContent = '';
     updatePrerequisiteInput();
@@ -1214,7 +1244,26 @@ import {
   }
 
   function updatePrerequisiteInput() {
-    $('add-attunement-prerequisite').disabled = $('add-attunement').value !== 'yes';
+    var required = $('add-attunement').value === 'yes';
+    $('add-prerequisite-field').classList.toggle('hidden', !required);
+    $('add-attunement-prerequisite').disabled = !required;
+  }
+
+  function requirementsForDisplay(existing, attunement) {
+    var original = existing?.requirements ?? existing?.requirement;
+    var previous = splitAttunementRequirements(original);
+    var before = existing?.attunement ?? previous.attunement;
+    var other = $('add-requirements').value.trim();
+    if (original && previous.other === other
+      && before?.required === attunement?.required && before?.prerequisite === attunement?.prerequisite) {
+      return original;
+    }
+    var requirement = '';
+    if (attunement?.required) {
+      requirement = 'Requires attunement';
+      if (attunement.prerequisite) requirement += ' by ' + attunement.prerequisite;
+    }
+    return [requirement, other].filter(Boolean).join('; ');
   }
 
   function rewardFieldsFromForm() {
@@ -1250,9 +1299,7 @@ import {
     $('add-category').value = 'Adventuring Gear';
     $('add-value').value = '0';
     $('add-weight').value = '';
-    $('add-description').value = '';
     $('add-properties').value = '';
-    $('add-requirements').value = '';
     $('add-author').value = getLastAuthor();
     $('add-archived').checked = false;
     updateAddModalPreview();
@@ -1281,9 +1328,7 @@ import {
     $('add-category').value = cat;
     $('add-value').value = it.value != null ? String(it.value) : '0';
     $('add-weight').value = it.weight != null && it.weight !== '' ? String(it.weight) : '';
-    $('add-description').value = it.description || '';
     $('add-properties').value = propsDisplay(it.properties);
-    $('add-requirements').value = it.requirements || '';
     $('add-author').value = it.author || '';
     $('add-archived').checked = isArchived(it);
     updateAddModalPreview();
@@ -1450,20 +1495,24 @@ import {
       closeAddModal();
       return;
     }
+    var reward = rewardFieldsFromForm();
+    var originalDescription = $('add-description').value;
+    var includesMagicRules = reward.rewardType === 'permanent' || reward.rewardType === 'consumable';
     var candidate = {
       ...existing,
-      ...rewardFieldsFromForm(),
+      ...reward,
       id: existing ? existing.id : nextId(),
       name: $('add-name').value,
       rarity: $('add-rarity').value,
       category: $('add-category').value,
       value: $('add-value').valueAsNumber,
-      description: $('add-description').value,
+      description: originalDescription.trim() ? originalDescription : reward.rulesText,
+      rulesText: includesMagicRules || existing?.rulesText ? reward.rulesText : null,
       author: normalizeAuthor($('add-author').value),
       archived: $('add-archived').checked
     };
     var properties = parsePropertiesInput($('add-properties').value, existing?.properties);
-    var requirements = $('add-requirements').value.trim();
+    var requirements = requirementsForDisplay(existing, candidate.attunement);
     var weight = $('add-weight').valueAsNumber;
     var icon = $('add-icon').value.trim();
     if (properties) candidate.properties = properties;

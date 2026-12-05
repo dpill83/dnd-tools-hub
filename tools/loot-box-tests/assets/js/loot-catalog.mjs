@@ -36,6 +36,17 @@ const isGenericForm = (value) => GENERIC_FORM.test(value) || /^any\b/i.test(valu
 // "See Invisibility" is a spell name, not a cross-reference.
 const RULES_CROSS_REFERENCE = /^(?:see|refer to)\b(?!\s+invisibility\b)/i;
 const ATTUNEMENT_TEXT = /(?<!\bnot\s)(?<!\bno\s)\brequires?\s+attunement\b(?:\s+by\s+(?:an?\s+)?([^)\r\n;]+))?/i;
+const LEADING_ATTUNEMENT = /^\(?\s*(?:(requires?\s+attunement)(?:\s+by\s+(?:an?\s+)?([^);\r\n]+?))?|(does not require attunement|no attunement required))\s*\)?[.!]?(?:\s*(?:;|\r?\n)\s*([\s\S]*))?$/i;
+
+export function splitAttunementRequirements(value) {
+  const text = trim(value);
+  const match = text.match(LEADING_ATTUNEMENT);
+  if (!match) return { attunement: null, other: text };
+  const [, required, prerequisite, , other = ''] = match;
+  const attunement = { required: Boolean(required) };
+  if (prerequisite) attunement.prerequisite = prerequisite.trim();
+  return { attunement, other };
+}
 
 export function parseItemId(value) {
   return typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value;
@@ -63,11 +74,11 @@ function rewardFieldErrors(item) {
   }
   const legacyAttunement = trim(item.requirements ?? item.requirement).match(ATTUNEMENT_TEXT);
   if (legacyAttunement && !item.attunement?.required) {
-    errors.attunement = 'Choose Required to match the item’s Requirements field.';
+    errors.attunement = 'This item’s recorded requirements call for attunement.';
   } else if (typeof item.attunement?.required !== 'boolean') {
     errors.attunement = 'Choose Required or Not required.';
   } else if (legacyAttunement?.[1] && !item.attunement.prerequisite) {
-    errors.attunementPrerequisite = 'Enter who can attune to this item, as listed in Requirements.';
+    errors.attunementPrerequisite = 'Enter who can attune to this item.';
   }
   return errors;
 }

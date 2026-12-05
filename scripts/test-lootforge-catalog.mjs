@@ -4,7 +4,7 @@ import { onRequestGet, onRequestOptions, onRequestPut } from '../functions/api/l
 import importer from '../tools/loot-box-tests/assets/js/loot-gsb-import.js';
 import {
   catalogContinuityErrors, catalogVersions, deriveCatalog, exportRevision, isEligibleReward, nextItemId,
-  normalizeLootItem, readStoredCatalog, validateAndNormalizeLootTable,
+  normalizeLootItem, readStoredCatalog, splitAttunementRequirements, validateAndNormalizeLootTable,
 } from '../tools/loot-box-tests/assets/js/loot-catalog.mjs';
 import { seedStarterPool } from './seed-lootforge-starter.mjs';
 
@@ -152,6 +152,21 @@ test('the armor variant accepts a plain item form and reports the fields that ne
     rulesText: 'While wearing this armor, you have resistance to acid damage.',
   });
   assert.ok(isEligibleReward(accepted.item));
+});
+
+test('the editor can turn legacy attunement requirements into one structured answer', () => {
+  assert.deepEqual(splitAttunementRequirements('requires attunement'), {
+    attunement: { required: true }, other: '',
+  });
+  assert.deepEqual(splitAttunementRequirements('(Requires Attunement by a Spellcaster); Knows Dwarven'), {
+    attunement: { required: true, prerequisite: 'Spellcaster' }, other: 'Knows Dwarven',
+  });
+  assert.deepEqual(splitAttunementRequirements('Does not require attunement.'), {
+    attunement: { required: false }, other: '',
+  });
+  assert.deepEqual(splitAttunementRequirements('Language: Common'), {
+    attunement: null, other: 'Language: Common',
+  });
 });
 
 test('eligibleRevision tracks only eligible items, and filtered exports get exportRevision', async () => {
