@@ -142,7 +142,7 @@ td input[type="text"], td input[type="number"], td select {
   min-width: 0;
 }
 td.narrow { width: 4rem; }
-td.col-reward-type { min-width: 11rem; }
+td.col-reward-type { min-width: 8.25rem; }
 td.col-value { width: 6.5rem; min-width: 6.5rem; }
 td.col-value input[type="number"] {
   min-width: 5.5rem;
@@ -1068,9 +1068,11 @@ import {
     }).join('');
   }
 
-  function rewardTypeOptions(selected) {
+  function rewardTypeOptions(selected, compact = false) {
+    var shortLabels = { permanent: 'Permanent', consumable: 'Consumable' };
     return Object.entries(REWARD_TYPES).map(function ([value, label]) {
-      return '<option value="' + value + '"' + (value === selected ? ' selected' : '') + '>' + label + '</option>';
+      var text = compact ? (shortLabels[value] ?? label) : label;
+      return '<option value="' + value + '"' + (value === selected ? ' selected' : '') + '>' + text + '</option>';
     }).join('');
   }
 
@@ -1096,7 +1098,7 @@ import {
         '<td><select data-f="rarity">' + rarityOptions(it.rarity || 'Common') + '</select></td>' +
         '<td><select data-f="category">' + categoryOptions(it.category || 'Adventuring Gear') + '</select></td>' +
         '<td class="col-reward-type"><select data-f="rewardType" aria-label="Reward type for item ' + rid + '">' +
-          rewardTypeOptions(it.rewardType ?? 'unclassified') + '</select></td>' +
+          rewardTypeOptions(it.rewardType ?? 'unclassified', true) + '</select></td>' +
         '<td class="col-value"><input type="number" class="no-spin" data-f="value" min="0" required step="any" value="' + (Number.isFinite(it.value) ? it.value : '') + '"></td>' +
         '<td><input type="text" data-f="description" value="' + String(it.description || '').replace(/"/g, '&quot;') + '"></td>' +
         '<td class="narrow"><input type="number" class="no-spin" data-f="weight" step="any" value="' + (it.weight != null && it.weight !== '' ? it.weight : '') + '"></td>' +
