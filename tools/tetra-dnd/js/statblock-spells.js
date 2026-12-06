@@ -524,8 +524,11 @@ var SpellLinker = {
         return btn;
     },
 
-    decorateBlock: function (block) {
+    // options.capitalizedOnly: link only matches written with a leading capital
+    // (used outside Spellcasting traits, where "light" or "shield" may be plain words)
+    decorateBlock: function (block, options) {
         if (!this.nameRegex || !this.byName || this.byName.size === 0) return;
+        var capitalizedOnly = !!(options && options.capitalizedOnly);
         var self = this;
         var nodes = this.collectTextNodes(block);
         nodes.forEach(function (node) {
@@ -550,7 +553,8 @@ var SpellLinker = {
                     parts.push({ type: "text", value: prefix });
                 }
                 var key = matched.toLowerCase();
-                if (matched && self.byName.has(key)) {
+                var allowed = !capitalizedOnly || /^[A-Z]/.test(matched);
+                if (matched && allowed && self.byName.has(key)) {
                     parts.push({ type: "spell", text: matched, key: key });
                 } else if (matched) {
                     parts.push({ type: "text", value: matched });
@@ -585,10 +589,17 @@ var SpellLinker = {
                 var h4 = block.querySelector("h4");
                 if (!h4) return;
                 var title = h4.textContent.replace(/\.\s*$/, "").trim();
-                if (!/spellcasting/i.test(title)) return;
-                // Slots first so spell-name linking skips tracker nodes
-                SpellSlots.decorateBlock(block);
-                self.decorateBlock(block);
+                if (/spellcasting/i.test(title)) {
+                    // Slots first so spell-name linking skips tracker nodes
+                    SpellSlots.decorateBlock(block);
+                    self.decorateBlock(block);
+                    return;
+                }
+                // Other traits that cast a spell, e.g. "The effigy casts Slow ..."
+                var body = block.textContent.slice(h4.textContent.length);
+                if (/\bcast(s|ing)?\b/i.test(body)) {
+                    self.decorateBlock(block, { capitalizedOnly: true });
+                }
             });
         });
     }
