@@ -110,7 +110,7 @@ Name comparison ignores case, repeated spaces and curly versus straight apostrop
 
 ## Editing, import and export
 
-Open an item's ID in the [LootForge editor](https://dnd-tools-hub.pages.dev/tools/loot-box-tests/loot-editor.html) to review it and set its Reward type, then save the catalog. The editor and API validate the same fields. Classification needs a human check that the named variant and its mechanics are accurate.
+Set the Reward type from the table dropdown in the [LootForge editor](https://dnd-tools-hub.pages.dev/tools/loot-box-tests/loot-editor.html). If details are missing, the dropdown opens the item form with the chosen type and highlights what needs review. You can also open the form by clicking the item's ID. Save the catalog to publish any changes. The editor and API validate the same fields. Classification needs a human check that the named variant and its mechanics are accurate.
 
 The **Description and rules** field serves both the editor's display text and the magic reward's rules. An older item with separate display text keeps it under **More details**. Set attunement with the **Attunement** dropdown. The prerequisite field appears when attunement is required, and **Other requirements** under **More details** holds information such as a language requirement.
 

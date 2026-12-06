@@ -142,6 +142,7 @@ td input[type="text"], td input[type="number"], td select {
   min-width: 0;
 }
 td.narrow { width: 4rem; }
+td.col-reward-type { min-width: 11rem; }
 td.col-value { width: 6.5rem; min-width: 6.5rem; }
 td.col-value input[type="number"] {
   min-width: 5.5rem;
@@ -1067,6 +1068,12 @@ import {
     }).join('');
   }
 
+  function rewardTypeOptions(selected) {
+    return Object.entries(REWARD_TYPES).map(function ([value, label]) {
+      return '<option value="' + value + '"' + (value === selected ? ' selected' : '') + '>' + label + '</option>';
+    }).join('');
+  }
+
   function itemById(id) {
     var needle = Number(id);
     return doc.items.find(function (it) { return Number(it.id) === needle; }) || null;
@@ -1088,7 +1095,8 @@ import {
         '<td><input type="text" data-f="icon" placeholder="Image URL" value="' + String(it.icon || '').replace(/"/g, '&quot;') + '"></td>' +
         '<td><select data-f="rarity">' + rarityOptions(it.rarity || 'Common') + '</select></td>' +
         '<td><select data-f="category">' + categoryOptions(it.category || 'Adventuring Gear') + '</select></td>' +
-        '<td>' + REWARD_TYPES[it.rewardType] + '</td>' +
+        '<td class="col-reward-type"><select data-f="rewardType" aria-label="Reward type for item ' + rid + '">' +
+          rewardTypeOptions(it.rewardType ?? 'unclassified') + '</select></td>' +
         '<td class="col-value"><input type="number" class="no-spin" data-f="value" min="0" required step="any" value="' + (Number.isFinite(it.value) ? it.value : '') + '"></td>' +
         '<td><input type="text" data-f="description" value="' + String(it.description || '').replace(/"/g, '&quot;') + '"></td>' +
         '<td class="narrow"><input type="number" class="no-spin" data-f="weight" step="any" value="' + (it.weight != null && it.weight !== '' ? it.weight : '') + '"></td>' +
@@ -1116,6 +1124,16 @@ import {
             row.tier = rarityToTier(inp.value);
           }
           else if (f === 'category') row.category = inp.value;
+          else if (f === 'rewardType') {
+            var requestedType = inp.value;
+            var result = normalizeLootItem({ ...row, rewardType: requestedType });
+            if (result.item) {
+              row.rewardType = result.item.rewardType;
+            } else {
+              inp.value = row.rewardType ?? 'unclassified';
+              openEditModal(rid, requestedType);
+            }
+          }
           else if (f === 'description') row.description = inp.value;
           else if (f === 'weight') {
             var w = inp.value === '' ? null : Number(inp.value);
@@ -1173,9 +1191,7 @@ import {
   }
 
   function populateAddModalSelects() {
-    $('add-reward-type').innerHTML = Object.entries(REWARD_TYPES).map(function ([value, label]) {
-      return '<option value="' + value + '">' + label + '</option>';
-    }).join('');
+    $('add-reward-type').innerHTML = rewardTypeOptions('unclassified');
     $('add-rarity').innerHTML = RARITIES.map(function (r) {
       return '<option value="' + r.replace(/"/g, '&quot;') + '">' + r + '</option>';
     }).join('');
@@ -1308,7 +1324,7 @@ import {
     $('add-name').focus();
   }
 
-  function openEditModal(id) {
+  function openEditModal(id, requestedRewardType) {
     var it = itemById(id);
     if (!it) return;
     addModalEditingId = Number(it.id);
@@ -1331,10 +1347,12 @@ import {
     $('add-properties').value = propsDisplay(it.properties);
     $('add-author').value = it.author || '';
     $('add-archived').checked = isArchived(it);
+    if (requestedRewardType !== undefined) $('add-reward-type').value = requestedRewardType;
     updateAddModalPreview();
     $('add-modal-dim').classList.remove('hidden');
     captureAddModalSnapshot();
     $('add-name').focus();
+    if (requestedRewardType !== undefined) validateItemForm(it);
   }
 
   function addModalFormState() {
@@ -1488,13 +1506,7 @@ import {
     fr.readAsDataURL(f);
   });
 
-  $('add-item-form').addEventListener('submit', function (e) {
-    e.preventDefault();
-    var existing = addModalEditingId == null ? null : itemById(addModalEditingId);
-    if (addModalEditingId != null && !existing) {
-      closeAddModal();
-      return;
-    }
+  function validateItemForm(existing) {
     var reward = rewardFieldsFromForm();
     var originalDescription = $('add-description').value;
     var includesMagicRules = reward.rewardType === 'permanent' || reward.rewardType === 'consumable';
@@ -1530,13 +1542,24 @@ import {
     if (result.errors) {
       $('add-item-error').textContent = firstInvalid ? 'Check the highlighted fields.' : result.errors.join('. ');
       firstInvalid?.focus();
+    }
+    return result;
+  }
+
+  $('add-item-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var existing = addModalEditingId == null ? null : itemById(addModalEditingId);
+    if (addModalEditingId != null && !existing) {
+      closeAddModal();
       return;
     }
+    var result = validateItemForm(existing);
+    if (!result.item) return;
     if (existing) {
       doc.items[doc.items.indexOf(existing)] = result.item;
     } else {
       doc.items.push(result.item);
-      setLastAuthor(candidate.author);
+      setLastAuthor(result.item.author);
       pageIndex = Number.MAX_SAFE_INTEGER;
     }
     closeAddModal();
