@@ -7,7 +7,10 @@ import { draftConcreteBaseForm } from './lootforge-reward-forms.mjs';
 
 const ATTUNEMENT_IN_TEXT = /(?<!\bnot\s)(?<!\bno\s)\brequires?\s+attunement\b(?:\s+by\s+(?:an?\s+)?([^)\r\n;]+))?/i;
 const RULE_SENTENCE = /\b(you|your|bonus|damage|armor class|\bac\b|hit points?|saving throws?|advantage|disadvantage|actions?|resistance|immunity|spells?|hours?|minutes?|pounds?|attacks?|regains?|casts?|\d+d\d|\+\s*\d|feet|foot|-foot|conditions?|invisible|perception|stealth)\b/i;
-const FLAVOR_SENTENCE = /\b(unguent|glimmers?|effervescent|rose-hued|thick and heavy|lined with|appears to be|resembles|crystal lenses|flows quickly|liquid glimmers|easy-to-miss bubble)\b/i;
+const FLAVOR_SENTENCE = /\b(unguent|glimmers?|effervescent|rose-hued|thick and heavy|lined with|appears to be|resembles|crystal lenses|flows quickly|liquid glimmers|easy-to-miss bubble|looks empty but feels|agitating this potion|transparent liquid has floating)\b/i;
+const OMIT_FROM_PILOT = new Set([3035, 3064]);
+const REWARD_TYPE_OVERRIDE = new Map([[3041, 'consumable']]);
+const FORM_OVERRIDE = new Map([[1477, 'A small glass vial']]);
 const NOT_A_PERSON = new Set('giant giants healer healers druid druids wizard wizards witch witches dragon dragons devil devils hero heroes adventurer adventurers owl naga companion diviner herbalist seer orator performer vigilante charlatan locksmith bartender dwarf dwarven elf elven fowl shark sharks'.split(' '));
 const PILOT_RARITY = new Set(['Common', 'Uncommon', 'Rare']);
 const CONSUMABLE_QUOTA = [['potion', 10], ['dust', 3], ['scroll', 3], ['ammo', 4]];
@@ -84,6 +87,13 @@ export function draftRewardFields(item, rewardType) {
   const attunement = parseAttunement(item);
   const form = draftConcreteBaseForm(item);
   const notes = [...attunement.notes, ...form.notes];
+  const forcedForm = FORM_OVERRIDE.get(item.id);
+  if (forcedForm) {
+    form.concreteBaseForm = forcedForm;
+    const appearanceNote = 'description does not describe appearance; form is only the visible object';
+    const index = notes.indexOf(appearanceNote);
+    if (index !== -1) notes.splice(index, 1);
+  }
   if (words(rulesText).length < 6) notes.push('description has no rule sentence long enough to save');
   if (rewardType === 'permanent' && /\bammunition\b/i.test(rulesText)) {
     notes.push('the rules describe ammunition, while the proposal says permanent');
@@ -194,13 +204,16 @@ function scaleQuota(quotas, perType) {
 }
 
 export function buildPilotDrafts(proposals, items, options) {
-  return selectPilotItems(proposals, items, options).map(({ item, rewardType }) => {
-    const draft = draftRewardFields(item, rewardType);
+  return selectPilotItems(proposals, items, options)
+    .filter(({ item }) => !OMIT_FROM_PILOT.has(item.id))
+    .map(({ item, rewardType }) => {
+    const chosenType = REWARD_TYPE_OVERRIDE.get(item.id) ?? rewardType;
+    const draft = draftRewardFields(item, chosenType);
     return {
       id: item.id,
       name: item.name,
       rarity: item.rarity,
-      rewardType,
+      rewardType: chosenType,
       'draft rulesText': draft.rulesText,
       'draft attunement': JSON.stringify(draft.attunement),
       'draft concreteBaseForm': draft.concreteBaseForm,
