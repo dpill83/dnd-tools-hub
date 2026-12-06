@@ -185,10 +185,40 @@ tr.row-archived {
 th[data-sort] {
   cursor: pointer;
   user-select: none;
+  padding-right: 0.9rem;
 }
 th[data-sort]:hover { color: var(--gold-light); }
-th.sort-asc::after,
-th.sort-desc::after {
+.column-resize-handle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 0.75rem;
+  cursor: col-resize;
+  touch-action: none;
+}
+.column-resize-handle::before {
+  content: '';
+  position: absolute;
+  inset: 25% auto 25% 50%;
+  border-left: 1px solid var(--border);
+}
+.column-resize-handle:hover::before,
+.column-resize-handle:focus-visible::before { border-color: var(--gold-light); }
+.column-resize-handle:focus-visible { outline: 1px solid var(--gold-light); outline-offset: -2px; }
+.has-column-widths { table-layout: fixed; }
+.has-column-widths td { overflow: hidden; }
+.has-column-widths td.col-reward-type,
+.has-column-widths td.col-value,
+.has-column-widths td.col-value input[type="number"] { min-width: 0; }
+.has-column-widths .column-label {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+th.sort-asc .column-label::after,
+th.sort-desc .column-label::after {
   content: '';
   display: inline-block;
   margin-left: 0.35em;
@@ -196,8 +226,8 @@ th.sort-desc::after {
   opacity: 0.85;
   vertical-align: middle;
 }
-th.sort-asc::after { content: '▲'; }
-th.sort-desc::after { content: '▼'; }
+th.sort-asc .column-label::after { content: '▲'; }
+th.sort-desc .column-label::after { content: '▼'; }
 .modal-dim {
   position: fixed;
   inset: 0;
@@ -386,6 +416,7 @@ th.sort-desc::after { content: '▼'; }
 }
 .pagination-nav {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
 }
@@ -470,6 +501,7 @@ th.sort-desc::after { content: '▼'; }
     </div>
     <span id="page-info" class="page-info" aria-live="polite"></span>
     <div class="pagination-nav">
+      <button type="button" id="reset-column-widths" disabled>Reset column widths</button>
       <button type="button" id="btn-page-prev">Previous</button>
       <button type="button" id="btn-page-next">Next</button>
     </div>
@@ -589,6 +621,7 @@ th.sort-desc::after { content: '▼'; }
 
 <script src="assets/js/loot-gsb-import.js"></script>
 <script type="module">
+import { enableColumnResize } from './assets/js/loot-column-widths.mjs';
 import {
   SCHEMA_VERSION, RARITIES, RARITY_TO_TIER, REWARD_TYPES, canonicalJson, catalogContinuityErrors,
   catalogVersions, exportRevision, nextItemId, normalizeLootItem, splitAttunementRequirements,
@@ -916,6 +949,7 @@ import {
     var thead = $('loot-table').querySelector('thead');
     if (!thead) return;
     thead.addEventListener('click', function (e) {
+      if (e.target.closest('.column-resize-handle')) return;
       var th = e.target.closest('th[data-sort]');
       if (!th) return;
       var key = th.getAttribute('data-sort');
@@ -1695,6 +1729,7 @@ import {
       refreshAuthorDatalist();
       bindSortHeaders();
       render();
+      enableColumnResize($('loot-table'), $('reset-column-widths'));
       if (!catalogEtag) {
         setStatus('The catalog loaded without a LootForge-ETag. Saving is blocked until you reload.', 'err');
       } else if (Array.isArray(json.warnings) && json.warnings.length) {
