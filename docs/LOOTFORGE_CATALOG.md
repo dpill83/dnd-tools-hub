@@ -114,7 +114,7 @@ Set the Reward type from the table dropdown in the [LootForge editor](https://dn
 
 The **Description and rules** field serves both the editor's display text and the magic reward's rules. An older item with separate display text keeps it under **More details**. Set attunement with the **Attunement** dropdown. The prerequisite field appears when attunement is required, and **Other requirements** under **More details** holds information such as a language requirement.
 
-Drag the divider at the right edge of a column header to resize it, or focus the divider and press Left or Right. The editor remembers widths in the current browser. **Reset column widths** below the table restores automatic sizing.
+Use **Show columns** to choose which columns appear in the table. Drag the divider at the right edge of a column header to resize it, or focus the divider and press Left or Right. The editor remembers visibility and widths in the current browser. **Reset column widths** below the table restores automatic sizing.
 
 - **Archive instead of delete.** Saved items are archived, not deleted. Only an item added since the last save can be deleted. Saved names are read-only.
 - **Missing storage tag.** If the catalog loads without a `LootForge-ETag`, saving is blocked until you reload.

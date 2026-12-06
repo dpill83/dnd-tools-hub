@@ -90,7 +90,7 @@ input[type="file"] {
   max-width: 100%;
 }
 input[type="search"] { min-width: 200px; flex: 1; max-width: 320px; }
-button {
+button, .show-columns > summary {
   font-family: 'Cinzel', serif;
   font-size: 0.75rem;
   letter-spacing: 0.06em;
@@ -101,12 +101,59 @@ button {
   color: var(--gold-light);
   cursor: pointer;
 }
-button:hover { background: rgba(201, 168, 76, 0.12); }
+button:hover, .show-columns > summary:hover { background: rgba(201, 168, 76, 0.12); }
 button.primary {
   background: rgba(201, 168, 76, 0.2);
   border-color: var(--gold);
 }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
+.show-columns { position: relative; }
+.show-columns > summary { list-style: none; }
+.show-columns > summary::-webkit-details-marker { display: none; }
+.show-columns > summary::after {
+  content: '';
+  display: inline-block;
+  width: 0.35rem;
+  height: 0.35rem;
+  margin-left: 0.55rem;
+  vertical-align: 0.15em;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  transform: rotate(45deg);
+}
+.show-columns[open] > summary { background: rgba(201, 168, 76, 0.12); }
+.show-columns-options {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 0.35rem);
+  left: 0;
+  min-width: 11rem;
+  max-height: min(24rem, 55vh);
+  overflow: auto;
+  padding: 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #170e06;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+.toolbar .show-columns-options label {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.2rem 0.45rem;
+  border-radius: 3px;
+  color: var(--text);
+  font: inherit;
+  letter-spacing: normal;
+  cursor: pointer;
+}
+.show-columns-options label:hover { background: rgba(201, 168, 76, 0.12); }
+.show-columns-options input { accent-color: var(--gold); }
+@media (max-width: 600px) {
+  .toolbar { position: relative; }
+  .show-columns { position: static; }
+  .show-columns-options { left: 0.75rem; }
+}
 .status { font-size: 0.9rem; margin-top: 0.5rem; min-height: 1.25em; }
 .status.err { color: #ff8a65; }
 .status.ok { color: #81c784; }
@@ -458,6 +505,10 @@ th.sort-desc .column-label::after { content: '▼'; }
         <option value="all">All</option>
       </select>
     </div>
+    <details id="show-columns" class="show-columns">
+      <summary>Show columns</summary>
+      <div class="show-columns-options" role="group" aria-label="Visible columns"></div>
+    </details>
     <button type="button" id="btn-add">Add row</button>
     <button type="button" id="btn-import">Import JSON</button>
     <input type="file" id="import-file" accept="application/json,.json" class="hidden" aria-hidden="true">
@@ -621,7 +672,7 @@ th.sort-desc .column-label::after { content: '▼'; }
 
 <script src="assets/js/loot-gsb-import.js"></script>
 <script type="module">
-import { enableColumnResize } from './assets/js/loot-column-widths.mjs';
+import { enableTableColumns } from './assets/js/loot-table-columns.mjs';
 import {
   SCHEMA_VERSION, RARITIES, RARITY_TO_TIER, REWARD_TYPES, canonicalJson, catalogContinuityErrors,
   catalogVersions, exportRevision, nextItemId, normalizeLootItem, splitAttunementRequirements,
@@ -1729,7 +1780,7 @@ import {
       refreshAuthorDatalist();
       bindSortHeaders();
       render();
-      enableColumnResize($('loot-table'), $('reset-column-widths'));
+      enableTableColumns($('loot-table'), $('reset-column-widths'), $('show-columns'));
       if (!catalogEtag) {
         setStatus('The catalog loaded without a LootForge-ETag. Saving is blocked until you reload.', 'err');
       } else if (Array.isArray(json.warnings) && json.warnings.length) {
