@@ -145,7 +145,12 @@ function UpdateBlockFromVariables(moveSeparationPoint) {
     let previousScores = [mon.strPoints, mon.dexPoints, mon.conPoints, mon.intPoints, mon.wisPoints, mon.chaPoints, mon.customProf];
     GetVariablesFunctions.GetAllVariables();
     let currentScores = [mon.strPoints, mon.dexPoints, mon.conPoints, mon.intPoints, mon.wisPoints, mon.chaPoints, mon.customProf];
-    if (previousScores.some((value, index) => value !== currentScores[index])) {
+    // Compare numerically: presets store numbers, form inputs return strings ("24" vs 24).
+    let scoreChanged = (a, b) => {
+        let x = Number(a), y = Number(b);
+        return !(x === y || (isNaN(x) && isNaN(y)));
+    };
+    if (previousScores.some((value, index) => scoreChanged(value, currentScores[index]))) {
         mon.sourceSaveBonuses = {};
         mon.sourceSkillBonuses = {};
         mon.sourcePassivePerception = null;
