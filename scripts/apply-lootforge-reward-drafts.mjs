@@ -4,7 +4,7 @@
  *
  * Usage: node scripts/apply-lootforge-reward-drafts.mjs <reward-drafts.csv>
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -14,6 +14,7 @@ import {
 
 const LIVE_ENDPOINT = 'https://dnd-tools-hub.pages.dev/api/loot-table';
 const STAYS_UNCLASSIFIED = new Set([3035, 3064]);
+const EXPECTED_ELIGIBLE_REVISION = 'a924d10c15a88db61d0f9aecf96b7a790e694152e795ef9ae43d2d050c2e7e7e';
 
 function parseCsv(text) {
   const rows = [];
@@ -130,10 +131,14 @@ async function main() {
   const drafts = parseCsv(readFileSync(resolve(csvArg), 'utf8'));
   const response = await fetch(LIVE_ENDPOINT);
   if (!response.ok) throw new Error('Live GET failed: ' + response.status);
-  const live = await response.json();
+  const liveText = await response.text();
+  const live = JSON.parse(liveText);
   const etag = response.headers.get('LootForge-ETag');
   if (live.schemaVersion !== SCHEMA_VERSION || !etag || !Array.isArray(live.items)) {
     throw new Error('The live catalog did not return a schema, items, and LootForge-ETag');
+  }
+  if (live.eligibleRevision !== EXPECTED_ELIGIBLE_REVISION) {
+    throw new Error('Live eligibleRevision is ' + live.eligibleRevision + ', not the expected baseline. Nothing was written.');
   }
   const plan = planRewardDraftApply(live, drafts);
   console.log(summarize(plan));
@@ -142,6 +147,9 @@ async function main() {
     console.log('Dry run only. Nothing was written. Re-run with --apply to save.');
     return;
   }
+  const backupPath = resolve('tools/loot-box-tests/loot-catalog-backup-before-reward-drafts-2026-12-06.json');
+  writeFileSync(backupPath, liveText);
+  console.log('Backup ' + backupPath);
   const saved = await fetch(LIVE_ENDPOINT, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', 'If-Match': etag },
@@ -149,7 +157,31 @@ async function main() {
   });
   if (!saved.ok) throw new Error('Live PUT failed: ' + saved.status + ' ' + await saved.text());
   const receipt = await saved.json();
-  console.log('Saved. contentRevision ' + receipt.contentRevision + ', eligibleRevision ' + receipt.eligibleRevision);
+  const verified = await fetch(LIVE_ENDPOINT);
+  if (!verified.ok) throw new Error('Verify GET failed: ' + verified.status);
+  const after = await verified.json();
+  const idList = (items) => items.map((item) => item.id).join(',');
+  const sameIds = idList(live.items) === idList(after.items);
+  const sameNextId = live.meta?.nextId === after.meta?.nextId;
+  const sameByTier = JSON.stringify(live.by_tier) === JSON.stringify(after.by_tier);
+  const counts = {};
+  for (const item of after.eligibleItems) {
+    const key = item.rewardType + ' / ' + item.rarity;
+    counts[key] = (counts[key] || 0) + 1;
+  }
+  console.log('Saved.');
+  console.log('eligibleRevision            ' + receipt.eligibleRevision);
+  console.log('verified eligibleRevision   ' + after.eligibleRevision);
+  console.log('eligible items              ' + after.eligibleItems.length);
+  for (const key of Object.keys(counts).sort()) console.log('  ' + key.padEnd(28) + counts[key]);
+  console.log('IDs unchanged               ' + sameIds);
+  console.log('meta.nextId                 ' + after.meta?.nextId + (sameNextId ? ' unchanged' : ' CHANGED from ' + live.meta?.nextId));
+  console.log('by_tier untouched           ' + sameByTier);
+  const left = [3035, 3064].map((id) => {
+    const item = after.items.find((row) => row.id === id);
+    return id + ' ' + (item ? item.rewardType : 'missing');
+  });
+  console.log('Still unclassified          ' + left.join('; '));
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {

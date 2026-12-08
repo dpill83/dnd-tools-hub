@@ -7,8 +7,8 @@
  */
 const GENERATIONS_URL = 'https://api.openai.com/v1/images/generations';
 const EDITS_URL = 'https://api.openai.com/v1/images/edits';
-const ALLOWED_MODELS = ['gpt-image-1-mini', 'gpt-image-1.5', 'gpt-image-1'];
-const DEFAULT_MODEL = 'gpt-image-1-mini';
+const ALLOWED_MODELS = ['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst'];
+const DEFAULT_MODEL = 'gpt-image-2.6-flare';
 const DEFAULT_SIZE = '1024x1536';
 const DEFAULT_QUALITY = 'medium';
 

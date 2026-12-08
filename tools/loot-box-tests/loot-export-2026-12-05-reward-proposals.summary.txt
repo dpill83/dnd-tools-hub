@@ -1,0 +1,48 @@
+LootForge reward-type proposals
+Source                      C:\DnD\repo\dnd-tools-hub\tools\loot-box-tests\loot-export-2026-12-05.json
+Items in export             3251
+Skipped archived            0
+Skipped already classified  20
+Proposal rows               3231
+Proposed type
+  needs review              1268
+  permanent                 1216
+  consumable                182
+  nonmagical                565
+Confidence
+  high                      1963
+  medium                    497
+  low                       771
+Flagged                     702
+Needs review                1268
+Magic proposals save-ready  0 of 1398
+nonmagical is a real LootForge reward type. It is never an eligible reward.
+CSV
+C:\DnD\repo\dnd-tools-hub\tools\loot-box-tests\loot-export-2026-12-05-reward-proposals.csv
+
+High-confidence sample (25 rows)
+2935 | nonmagical | Smith's Tools | nonmagical: plain gear with no magical effect described
+3174 | consumable | Potion of Thunder Resistance | consumable: category is Potion
+2709 | permanent | Cast-Off Half Plate Armor | permanent: category is armor
+377 | nonmagical | Golden Horn | nonmagical: plain gear with no magical effect described
+573 | nonmagical | Tigerseye Ring | nonmagical: rarity is mundane
+2817 | nonmagical | Midnight Tears | nonmagical: plain gear with no magical effect described
+2769 | nonmagical | Glassblower's Tools | nonmagical: plain gear with no magical effect described
+409 | nonmagical | Ivory Statuette | nonmagical: plain gear with no magical effect described
+3339 | permanent | Armor of Radiant Resistance, Chain Shirt | permanent: category is armor
+343 | nonmagical | Net | nonmagical: rarity is mundane
+3823 | permanent | Greataxe, +3 | permanent: weapon with a magical bonus
+445 | nonmagical | Malivar's Wardrobe | nonmagical: plain gear with no magical effect described
+3573 | permanent | Light Hammer, +2 | permanent: weapon with a magical bonus
+347 | nonmagical | Flint & Steel | nonmagical: rarity is mundane
+1788 | permanent | Life Tether Ankh | permanent: wondrous item with no consumption wording
+436 | nonmagical | Leather Satchel | nonmagical: rarity is mundane
+2180 | permanent | Rod of Refstophobia | permanent: category is rod
+2828 | permanent | Mystery Key | permanent: wondrous item with no consumption wording
+1174 | permanent | Gateway Ring | permanent: category is ring
+3770 | consumable | Crossbow Bolts, +3 | consumable: name is ammunition
+838 | permanent | Blindfold of Reading | permanent: wondrous item with no consumption wording
+3961 | permanent | Wand of the War Mage, +3 | permanent: category is wand
+395 | nonmagical | Hope Chest | nonmagical: rarity is mundane
+2750 | nonmagical | Elephant | nonmagical: plain gear with no magical effect described
+270 | nonmagical | Child's Mittens and Hat | nonmagical: rarity is mundane
