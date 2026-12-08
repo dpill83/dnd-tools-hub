@@ -73,6 +73,7 @@
             <button type="button" class="bp-tab" data-tab="catalog">Catalog</button>
             <button type="button" class="bp-tab" data-tab="dashboard">Loadout</button>
             <button type="button" class="bp-tab" data-tab="generate">Generate & Gallery</button>
+            <button type="button" class="bp-tab" data-tab="timeline">Timeline</button>
             <button type="button" class="bp-tab" data-tab="settings">Settings</button>
         </div>
 
@@ -221,10 +222,6 @@
                 <div class="bp-form-group">
                     <label><input type="checkbox" id="bp-sound-toggle"> Play sound on unlock</label>
                 </div>
-                <div class="bp-form-group bp-optional-controls">
-                    <button type="button" id="bp-reseed-btn" class="bp-reseed-btn">Reseed future unlocks (new random gear/effects for next tiers only)</button>
-                    <p class="help-text">Only affects tiers you haven’t unlocked yet.</p>
-                </div>
                 <div class="bp-form-group">
                     <button type="button" id="bp-reset-all" class="bp-reset-btn">Reset everything</button>
                 </div>
@@ -291,6 +288,34 @@
             </section>
             <div class="bp-tab-nav">
                 <button type="button" class="btn-secondary bp-tab-nav-prev" data-tab-nav="dashboard">Prev</button>
+                <button type="button" class="btn-secondary bp-tab-nav-next" data-tab-nav="timeline">Next</button>
+            </div>
+        </div>
+
+        <div id="bp-tab-timeline" class="bp-tab-content">
+            <section class="bp-form-section">
+                <h2>Evolution timeline</h2>
+                <p class="help-text">Every look in order, from the first entry in the XP log to now. Click an image to see it full size.</p>
+                <div id="bp-timeline-strip" class="bp-timeline-strip is-hidden" aria-label="Looks at a glance"></div>
+                <ol id="bp-timeline" class="bp-timeline"></ol>
+                <p id="bp-timeline-empty" class="help-text is-hidden">Log some XP and generate a look to start the timeline.</p>
+                <div class="bp-tab-nav">
+                    <button type="button" class="btn-secondary bp-tab-nav-prev" data-tab-nav="generate">Prev</button>
+                </div>
+            </section>
+        </div>
+
+        <div id="bp-unlock-reveal" class="bp-reveal" role="dialog" aria-modal="true" aria-labelledby="bp-reveal-title" aria-hidden="true">
+            <div class="bp-reveal-backdrop"></div>
+            <div class="bp-reveal-card">
+                <h2 id="bp-reveal-title" class="bp-reveal-title">Unlocked!</h2>
+                <p id="bp-reveal-sub" class="bp-reveal-sub"></p>
+                <ul id="bp-reveal-list" class="bp-reveal-list"></ul>
+                <div class="bp-reveal-actions">
+                    <button type="button" id="bp-reveal-equip" class="bp-generate-btn">Equip on all slots</button>
+                    <button type="button" id="bp-reveal-loadout" class="btn-secondary">Go to Loadout</button>
+                    <button type="button" id="bp-reveal-close" class="btn-secondary">Close</button>
+                </div>
             </div>
         </div>
 
@@ -303,6 +328,7 @@
 
     <script src="../../theme.js"></script>
     <script src="data-xp-themes.js"></script>
+    <script src="data-gear-wording.js"></script>
     <script src="script.js"></script>
 </body>
 </html>
