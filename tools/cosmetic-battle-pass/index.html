@@ -78,13 +78,42 @@
 
         <div id="bp-tab-xp" class="bp-tab-content active">
             <section class="bp-form-section">
-                <h2 id="bp-xp-heading">Enter current XP</h2>
-                <p id="bp-xp-help" class="help-text">Set your starting XP to unlock the other tabs. This cannot be undone.</p>
-                <div class="bp-xp-row">
-                    <label for="bp-current-xp" id="bp-xp-label">Current XP</label>
-                    <input type="number" id="bp-current-xp" min="0" value="0" placeholder="0">
-                </div>
+                <h2 id="bp-xp-heading">Enter starting XP</h2>
+                <p id="bp-xp-help" class="help-text">Enter the character's XP so far to unlock the other tabs.</p>
+                <p class="bp-xp-total">Total XP: <strong id="bp-xp-total">0</strong></p>
+                <form id="bp-xp-form" class="bp-xp-form" novalidate>
+                    <div class="bp-xp-form-row">
+                        <label class="bp-xp-field">
+                            <span id="bp-xp-label">Starting XP</span>
+                            <input type="number" id="bp-xp-amount" min="1" step="1" placeholder="e.g. 1200" required>
+                        </label>
+                        <label class="bp-xp-field">
+                            <span>Date</span>
+                            <input type="date" id="bp-xp-date" required>
+                        </label>
+                    </div>
+                    <div class="bp-xp-form-row">
+                        <label class="bp-xp-field bp-xp-field-wide">
+                            <span>Adventure name (optional)</span>
+                            <input type="text" id="bp-xp-name" maxlength="80" placeholder="e.g. The Drowned Temple">
+                        </label>
+                    </div>
+                    <div class="bp-xp-form-row">
+                        <label class="bp-xp-field bp-xp-field-wide">
+                            <span>Note (optional)</span>
+                            <input type="text" id="bp-xp-note" maxlength="200" placeholder="Anything worth remembering">
+                        </label>
+                    </div>
+                    <div class="bp-xp-form-actions">
+                        <button type="submit" id="bp-xp-submit" class="bp-generate-btn">Add XP</button>
+                        <button type="button" id="bp-xp-cancel" class="btn-secondary is-hidden">Cancel edit</button>
+                    </div>
+                </form>
                 <span id="bp-xp-error" class="bp-xp-error is-hidden"></span>
+                <div id="bp-xp-log-wrap" class="bp-xp-log-wrap is-hidden">
+                    <h3>XP log</h3>
+                    <ul id="bp-xp-log" class="bp-xp-log"></ul>
+                </div>
                 <div class="bp-tab-nav">
                     <button type="button" class="btn-secondary bp-tab-nav-next" data-tab-nav="character">Next</button>
                 </div>
@@ -143,10 +172,20 @@
                     <label for="bp-consistency-prompt">Character consistency prompt (optional)</label>
                     <textarea id="bp-consistency-prompt" rows="3" placeholder="Paste text that describes your character so generated images stay consistent (e.g. face, hair, build). Used when generating look."></textarea>
                 </div>
-                <div class="bp-form-group">
-                    <label>Portrait (optional)</label>
-                    <button type="button" id="bp-portrait-trigger" class="btn-secondary" aria-label="Upload character portrait">Set portrait</button>
-                    <p class="help-text">With a portrait, the app tells the AI to equip this character. Without one, it generates from scratch then equips.</p>
+                <div class="bp-form-group bp-reference-group">
+                    <label>Reference portrait (optional)</label>
+                    <div class="bp-reference-row">
+                        <div class="bp-reference-thumb-wrap">
+                            <img id="bp-reference-img" class="bp-reference-img is-hidden" alt="Reference portrait">
+                            <span id="bp-reference-empty" class="bp-reference-empty">None</span>
+                        </div>
+                        <div class="bp-reference-actions">
+                            <button type="button" id="bp-portrait-trigger" class="btn-secondary" aria-label="Upload reference portrait">Upload reference</button>
+                            <button type="button" id="bp-reference-from-display" class="btn-secondary is-hidden">Use current display portrait</button>
+                            <button type="button" id="bp-reference-clear" class="btn-secondary is-hidden">Remove reference</button>
+                        </div>
+                    </div>
+                    <p class="help-text">Every look is generated from this image, so the character's face stays the same across adventures. "Set as portrait" on a generated image only changes the display portrait, not this reference. With no reference, the character is generated from scratch.</p>
                 </div>
                 <div class="bp-tab-nav">
                     <button type="button" class="btn-secondary bp-tab-nav-prev" data-tab-nav="xp">Prev</button>
@@ -191,7 +230,10 @@
                 </div>
                 <div class="bp-form-group card bp-actions-card">
                     <h3 class="card-header">Actions</h3>
-                    <button type="button" id="bp-export-json" class="btn-secondary">Export character build (JSON)</button>
+                    <button type="button" id="bp-export-json" class="btn-secondary">Export backup (JSON)</button>
+                    <button type="button" id="bp-import-json" class="btn-secondary">Import backup (JSON)</button>
+                    <input type="file" id="bp-import-file" accept="application/json,.json" class="is-hidden" aria-label="Choose backup file">
+                    <p class="help-text">The backup holds the character, XP log, loadout and gallery. Your data only lives in this browser, so export one now and then. Importing replaces what's here now.</p>
                 </div>
             </section>
         </div>
@@ -243,8 +285,8 @@
                 </div>
             </details>
             <section class="bp-form-section">
-                <h2>Gallery (download preferred; max 20)</h2>
-                <p class="help-text">Images are saved automatically when you generate. Stored locally; download to keep.</p>
+                <h2>Gallery</h2>
+                <p class="help-text">Every generated look is saved here, labeled with its date and level. Nothing is removed unless you delete it.</p>
                 <div class="bp-gallery-grid" id="bp-gallery"></div>
             </section>
             <div class="bp-tab-nav">
