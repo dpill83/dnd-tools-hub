@@ -1125,7 +1125,7 @@
             portraitEl.textContent = getPortraitSrc() ? 'Portrait base: Current portrait' : 'Portrait base: No portrait yet, generating from scratch';
         }
         if (modelEl && modelSelectEl && qualityEl) {
-            modelEl.textContent = 'Model: ' + (modelSelectEl.value || 'gpt-image-1-mini') + ' · Quality: ' + (qualityEl.value || 'medium');
+            modelEl.textContent = 'Model: ' + (modelSelectEl.value || 'gpt-image-2.6-flare') + ' · Quality: ' + (qualityEl.value || 'medium');
         }
         if (composedEl) composedEl.value = prompt || '';
         renderCurrentBuild();
@@ -1251,7 +1251,7 @@
                     const seedStr = ((state.character && state.character.name) || 'Character').trim() + String(xp);
                     const body = {
                         prompt,
-                        model: modelSelectEl ? modelSelectEl.value : 'gpt-image-1-mini',
+                        model: modelSelectEl ? modelSelectEl.value : 'gpt-image-2.6-flare',
                         size: '1024x1536',
                         quality: qualityEl ? qualityEl.value : 'medium',
                         seed: hashSeed(seedStr)
