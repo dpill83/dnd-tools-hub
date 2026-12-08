@@ -6,7 +6,6 @@
     const SCHEMA_VERSION = '1.0.0';
     const STORAGE_KEY = 'dnd-cosmetic-battle-pass';
     const SOUND_STORAGE_KEY = 'dnd-cosmetic-battle-pass-sound';
-    const GALLERY_CAP = 20;
     const MAX_TIERS_IN_PROMPT = 12;
 
     const GEAR_TYPES = ['Breastplate', 'Shield', 'Mace', 'Boots', 'Pants', 'Cloak', 'Belt', 'Gloves', 'Helm', 'Accent', 'None'];
@@ -139,11 +138,20 @@
         return url;
     }
 
+    /** The fixed reference portrait every generation edits from. Never replaced by a generated image. */
     function getPortraitSrc() {
+        const c = state.character || {};
+        if (c.referencePortraitDataUrl && c.referencePortraitDataUrl.startsWith('data:')) return c.referencePortraitDataUrl;
+        if (c.referencePortraitUrl) return c.referencePortraitUrl;
+        return '';
+    }
+
+    /** The portrait shown on the character card: the chosen display portrait, else the reference. */
+    function getDisplayPortraitSrc() {
         const c = state.character || {};
         if (c.portraitDataUrl && c.portraitDataUrl.startsWith('data:')) return c.portraitDataUrl;
         if (c.portraitUrl) return c.portraitUrl;
-        return '';
+        return getPortraitSrc();
     }
 
     function getPortraitDescription() {
@@ -190,9 +198,12 @@
             consistencyPrompt: '',
             portraitDataUrl: '',
             portraitUrl: '',
+            referencePortraitDataUrl: '',
+            referencePortraitUrl: '',
             gearPool: []
         },
         currentXp: 0,
+        xpLog: [],
         passXp: 0,
         reseedCounter: 0,
         subTiers: [],
@@ -203,32 +214,82 @@
         catalog: { customGear: [] }
     };
 
+    function todayIso() {
+        const d = new Date();
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+
+    function xpLogEntryId() {
+        return 'x' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+    }
+
+    function normalizeXpLog(list) {
+        if (!Array.isArray(list)) return [];
+        return list
+            .map(e => ({
+                id: e && e.id ? String(e.id) : xpLogEntryId(),
+                kind: e && e.kind === 'start' ? 'start' : 'adventure',
+                date: e && /^\d{4}-\d{2}-\d{2}$/.test(e.date) ? e.date : todayIso(),
+                xp: Math.max(0, parseInt(e && e.xp, 10) || 0),
+                name: e && typeof e.name === 'string' ? e.name.slice(0, 80) : '',
+                note: e && typeof e.note === 'string' ? e.note.slice(0, 200) : ''
+            }))
+            .filter(e => e.xp > 0);
+    }
+
+    function sumXpLog() {
+        return (state.xpLog || []).reduce((t, e) => t + e.xp, 0);
+    }
+
+    /** Copy a parsed save (from localStorage or an imported backup) into state. Returns false if it isn't one. */
+    function applySavedState(parsed) {
+        if (!parsed || parsed.schemaVersion !== SCHEMA_VERSION) return false;
+        state.character = { ...state.character, ...parsed.character };
+        state.currentXp = Math.max(0, parseInt(parsed.currentXp, 10) || 0);
+        state.passXp = Math.max(0, parseInt(parsed.passXp, 10) || 0);
+        state.reseedCounter = parseInt(parsed.reseedCounter, 10) || 0;
+        state.subTiers = Array.isArray(parsed.subTiers) ? parsed.subTiers : [];
+        state.gallery = Array.isArray(parsed.gallery) ? parsed.gallery.map((e, i) => ({ ...e, id: e.id || 'g' + Date.now() + '-' + i + '-' + Math.random().toString(36).slice(2, 8) })) : [];
+        state.xpLog = normalizeXpLog(parsed.xpLog);
+        if (parsed.look && Array.isArray(parsed.look.slots) && parsed.look.slots.length === 4) {
+            state.look = {
+                slots: parsed.look.slots,
+                globalTier: parsed.look.globalTier || 'T0',
+                slotTierOverride: Array.isArray(parsed.look.slotTierOverride) ? parsed.look.slotTierOverride : [false, false, false, false]
+            };
+        } else {
+            state.look = { slots: getLoadoutDefaults().map(s => ({ ...s })), globalTier: 'T0', slotTierOverride: [false, false, false, false] };
+        }
+        if (parsed.catalog && Array.isArray(parsed.catalog.customGear)) {
+            state.catalog = { customGear: parsed.catalog.customGear };
+        }
+        migrateState();
+        return true;
+    }
+
+    /** Bring saves from before the reference portrait and XP log up to date. */
+    function migrateState() {
+        const c = state.character;
+        // Saves made before the reference portrait existed: the portrait they had becomes the reference.
+        // The card then shows the reference, so the display copy is cleared rather than stored twice.
+        if (!c.referencePortraitDataUrl && !c.referencePortraitUrl && !c.referenceMigrated) {
+            if (c.portraitDataUrl && c.portraitDataUrl.startsWith('data:')) c.referencePortraitDataUrl = c.portraitDataUrl;
+            else if (c.portraitUrl) c.referencePortraitUrl = c.portraitUrl;
+            c.portraitDataUrl = '';
+            c.portraitUrl = '';
+        }
+        c.referenceMigrated = true;
+        // Saves made before the XP log: their total becomes the starting entry.
+        if (state.xpLog.length === 0 && state.currentXp > 0) {
+            state.xpLog = [{ id: xpLogEntryId(), kind: 'start', date: todayIso(), xp: state.currentXp, name: '', note: '' }];
+        }
+        state.currentXp = sumXpLog();
+    }
+
     function loadState() {
         try {
             const raw = localStorage.getItem(STORAGE_KEY);
-            if (raw) {
-                const parsed = JSON.parse(raw);
-                if (parsed.schemaVersion === SCHEMA_VERSION) {
-                    state.character = { ...state.character, ...parsed.character };
-                    state.currentXp = Math.max(0, parseInt(parsed.currentXp, 10) || 0);
-                    state.passXp = Math.max(0, parseInt(parsed.passXp, 10) || 0);
-                    state.reseedCounter = parseInt(parsed.reseedCounter, 10) || 0;
-                    state.subTiers = Array.isArray(parsed.subTiers) ? parsed.subTiers : [];
-                    state.gallery = Array.isArray(parsed.gallery) ? parsed.gallery.slice(0, GALLERY_CAP).map((e, i) => ({ ...e, id: e.id || 'g' + Date.now() + '-' + i + '-' + Math.random().toString(36).slice(2, 8) })) : [];
-                    if (parsed.look && Array.isArray(parsed.look.slots) && parsed.look.slots.length === 4) {
-                        state.look = {
-                            slots: parsed.look.slots,
-                            globalTier: parsed.look.globalTier || 'T0',
-                            slotTierOverride: Array.isArray(parsed.look.slotTierOverride) ? parsed.look.slotTierOverride : [false, false, false, false]
-                        };
-                    } else {
-                        state.look = { slots: getLoadoutDefaults().map(s => ({ ...s })), globalTier: 'T0', slotTierOverride: [false, false, false, false] };
-                    }
-                    if (parsed.catalog && Array.isArray(parsed.catalog.customGear)) {
-                        state.catalog = { customGear: parsed.catalog.customGear };
-                    }
-                }
-            }
+            if (raw) applySavedState(JSON.parse(raw));
             const soundRaw = localStorage.getItem(SOUND_STORAGE_KEY);
             state.soundEnabled = soundRaw === 'true';
         } catch (_) {}
@@ -244,21 +305,34 @@
         }
     }
 
+    function getSaveData() {
+        return {
+            schemaVersion: SCHEMA_VERSION,
+            character: state.character,
+            currentXp: state.currentXp,
+            passXp: state.passXp,
+            xpLog: state.xpLog,
+            reseedCounter: state.reseedCounter,
+            subTiers: state.subTiers,
+            gallery: state.gallery,
+            look: state.look,
+            catalog: state.catalog
+        };
+    }
+
+    let saveWarningShown = false;
     function saveState() {
         try {
-            const toSave = {
-                schemaVersion: SCHEMA_VERSION,
-                character: state.character,
-                currentXp: state.currentXp,
-                passXp: state.passXp,
-                reseedCounter: state.reseedCounter,
-                subTiers: state.subTiers,
-                gallery: state.gallery,
-                look: state.look,
-                catalog: state.catalog
-            };
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
-        } catch (_) {}
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(getSaveData()));
+            saveWarningShown = false;
+        } catch (e) {
+            // Usually the browser's storage is full. Say so once instead of silently losing changes.
+            console.error('Battle pass save failed', e);
+            if (!saveWarningShown) {
+                saveWarningShown = true;
+                alert('Could not save your changes: this browser\'s storage for the site may be full. Export a backup from Settings, then delete some gallery images or replace the reference portrait with a smaller image.');
+            }
+        }
     }
 
     const { getLevelFromXp, getAllUnlockedSubTiers, getSubTierThresholds, getThemeForLevelTier, THEME_NAMES, THEMES } = window.BattlePassData;
@@ -296,7 +370,8 @@
         return 0;
     }
 
-    function ensureUnlocks() {
+    function ensureUnlocks(options) {
+        options = options || {};
         const xp = state.currentXp + state.passXp;
         const unlocked = getAllUnlockedSubTiers(xp);
         const nextMeta = unlocked._nextUnlock;
@@ -306,8 +381,10 @@
         const name = (state.character.name || '').trim() || 'Character';
         const reseed = String(state.reseedCounter);
 
+        let newlyAdded = 0;
         for (const u of list) {
             if (state.subTiers.some(s => s.level === u.level && s.tier === u.tier)) continue;
+            newlyAdded++;
 
             const seedStr = name + u.level + u.tier + reseed;
             const seed = hashSeed(seedStr);
@@ -338,8 +415,8 @@
             });
         }
         saveState();
-        const newlyAdded = state.subTiers.length - (list.length - (unlocked._nextUnlock ? 0 : 1));
-        if (newlyAdded > 0) {
+        // Celebrate only real unlocks, not the catch-up pass when the page first loads.
+        if (newlyAdded > 0 && !options.silent) {
             playUnlockSound();
             const hero = document.getElementById('bp-dashboard-hero');
             if (hero) {
@@ -521,13 +598,35 @@
         renderGeneratePreview();
     }
 
+    function renderReferencePortrait() {
+        const imgEl = document.getElementById('bp-reference-img');
+        const emptyEl = document.getElementById('bp-reference-empty');
+        const fromDisplayBtn = document.getElementById('bp-reference-from-display');
+        const clearBtn = document.getElementById('bp-reference-clear');
+        const triggerBtn = document.getElementById('bp-portrait-trigger');
+        const refSrc = getPortraitSrc();
+        if (imgEl && emptyEl) {
+            if (refSrc) {
+                imgEl.src = resolveImageUrl(refSrc);
+                imgEl.classList.remove('is-hidden');
+                emptyEl.classList.add('is-hidden');
+            } else {
+                imgEl.removeAttribute('src');
+                imgEl.classList.add('is-hidden');
+                emptyEl.classList.remove('is-hidden');
+            }
+        }
+        const displaySrc = getDisplayPortraitSrc();
+        if (fromDisplayBtn) fromDisplayBtn.classList.toggle('is-hidden', !displaySrc || displaySrc === refSrc);
+        if (clearBtn) clearBtn.classList.toggle('is-hidden', !refSrc);
+        if (triggerBtn) triggerBtn.textContent = refSrc ? 'Replace reference' : 'Upload reference';
+    }
+
     function renderHeroPortrait() {
+        renderReferencePortrait();
         const imgEl = document.getElementById('bp-hero-portrait-img');
         const placeholderEl = document.getElementById('bp-hero-portrait-placeholder');
-        const c = state.character || {};
-        const url = (c.portraitDataUrl && c.portraitDataUrl.startsWith('data:'))
-            ? c.portraitDataUrl
-            : (c.portraitUrl || c.portraitDataUrl || '');
+        const url = getDisplayPortraitSrc();
         const src = url ? resolveImageUrl(url) : '';
         if (imgEl && placeholderEl) {
             if (src) {
@@ -733,22 +832,6 @@
         return map[name] || '✨';
     }
 
-    function updateXpSectionCopy() {
-        const heading = document.getElementById('bp-xp-heading');
-        const help = document.getElementById('bp-xp-help');
-        const label = document.getElementById('bp-xp-label');
-        if (!heading || !help || !label) return;
-        if (state.currentXp === 0) {
-            heading.textContent = 'Enter current XP';
-            help.textContent = 'Set your starting XP to unlock the other tabs. This cannot be undone.';
-            label.textContent = 'Current XP';
-        } else {
-            heading.textContent = 'Set new XP level';
-            help.textContent = 'Adding more XP updates which tiers are unlocked. You cannot reduce XP. Changes are saved immediately.';
-            label.textContent = 'Current XP';
-        }
-    }
-
     function isCharacterSatisfied() {
         return ((state.character && state.character.class) || '').trim() !== '';
     }
@@ -797,44 +880,235 @@
         }
     }
 
-    function bindXpAndMilestone() {
-        const xpInput = document.getElementById('bp-current-xp');
-        const errEl = document.getElementById('bp-xp-error');
+    let editingXpLogId = null;
 
-        xpInput.value = state.currentXp;
-        xpInput.addEventListener('change', () => {
-            const v = parseInt(xpInput.value, 10);
-            if (isNaN(v) || v < 0) {
-                xpInput.value = state.currentXp;
+    function formatLogDate(iso) {
+        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
+        if (!m) return iso || '';
+        const d = new Date(+m[1], +m[2] - 1, +m[3]);
+        return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+
+    /** Log entries newest first: by date, then by the order they were added. Starting XP is always the oldest. */
+    function getSortedXpLog() {
+        return (state.xpLog || [])
+            .map((e, i) => ({ e, i }))
+            .sort((a, b) => ((a.e.kind === 'start') - (b.e.kind === 'start')) || b.e.date.localeCompare(a.e.date) || (b.i - a.i))
+            .map(x => x.e);
+    }
+
+    function getLatestXpLogEntry() {
+        return getSortedXpLog()[0] || null;
+    }
+
+    function updateXpSectionCopy() {
+        const heading = document.getElementById('bp-xp-heading');
+        const help = document.getElementById('bp-xp-help');
+        const label = document.getElementById('bp-xp-label');
+        const submit = document.getElementById('bp-xp-submit');
+        const cancel = document.getElementById('bp-xp-cancel');
+        const total = document.getElementById('bp-xp-total');
+        if (total) total.textContent = (state.currentXp + state.passXp).toLocaleString();
+        if (!heading || !help || !label || !submit) return;
+        const editing = editingXpLogId ? state.xpLog.find(e => e.id === editingXpLogId) : null;
+        if (editing) {
+            heading.textContent = 'Edit XP entry';
+            help.textContent = 'Change the entry, then save. The total and unlocks update to match.';
+            label.textContent = editing.kind === 'start' ? 'Starting XP' : 'XP gained';
+            submit.textContent = 'Save changes';
+        } else if (state.xpLog.length === 0) {
+            heading.textContent = 'Enter starting XP';
+            help.textContent = 'Enter the character\'s XP so far to unlock the other tabs. After that, add the XP from each adventure here.';
+            label.textContent = 'Starting XP';
+            submit.textContent = 'Set starting XP';
+        } else {
+            heading.textContent = 'Log XP';
+            help.textContent = 'After each adventure, add the XP gained. Edit or delete an entry to fix a mistake.';
+            label.textContent = 'XP gained';
+            submit.textContent = 'Add XP';
+        }
+        if (cancel) cancel.classList.toggle('is-hidden', !editing);
+    }
+
+    function renderXpLog() {
+        const wrap = document.getElementById('bp-xp-log-wrap');
+        const list = document.getElementById('bp-xp-log');
+        if (!wrap || !list) return;
+        const entries = getSortedXpLog();
+        wrap.classList.toggle('is-hidden', entries.length === 0);
+        list.innerHTML = '';
+        for (const e of entries) {
+            const li = document.createElement('li');
+            li.className = 'bp-xp-log-item' + (e.id === editingXpLogId ? ' is-editing' : '');
+            const main = document.createElement('div');
+            main.className = 'bp-xp-log-main';
+            const top = document.createElement('div');
+            top.className = 'bp-xp-log-top';
+            const amount = document.createElement('span');
+            amount.className = 'bp-xp-log-amount';
+            amount.textContent = (e.kind === 'start' ? 'Starting XP ' : '+') + e.xp.toLocaleString() + (e.kind === 'start' ? '' : ' XP');
+            const date = document.createElement('span');
+            date.className = 'bp-xp-log-date';
+            date.textContent = formatLogDate(e.date);
+            top.appendChild(amount);
+            top.appendChild(date);
+            main.appendChild(top);
+            if (e.name) {
+                const name = document.createElement('div');
+                name.className = 'bp-xp-log-name';
+                name.textContent = e.name;
+                main.appendChild(name);
+            }
+            if (e.note) {
+                const note = document.createElement('div');
+                note.className = 'bp-xp-log-note';
+                note.textContent = e.note;
+                main.appendChild(note);
+            }
+            const actions = document.createElement('div');
+            actions.className = 'bp-xp-log-actions';
+            for (const [action, text] of [['edit', 'Edit'], ['delete', 'Delete']]) {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'btn-secondary';
+                b.textContent = text;
+                b.setAttribute('data-xp-action', action);
+                b.setAttribute('data-xp-id', e.id);
+                actions.appendChild(b);
+            }
+            li.appendChild(main);
+            li.appendChild(actions);
+            list.appendChild(li);
+        }
+    }
+
+    function showXpMessage(text, isError) {
+        const el = document.getElementById('bp-xp-error');
+        if (!el) return;
+        el.textContent = text || '';
+        el.classList.toggle('is-hidden', !text);
+        el.classList.toggle('is-success', !!text && !isError);
+    }
+
+    /** Recompute the total from the log and bring unlocks, tabs and the dashboard in line with it. */
+    function applyXpChange() {
+        state.currentXp = sumXpLog();
+        const xp = state.currentXp + state.passXp;
+        // Tiers above the new total (after a delete or a smaller edit) are locked again.
+        // Unlock rolls are seeded, so re-earning a tier brings back the same reward.
+        state.subTiers = state.subTiers.filter(s => (s.xpThreshold || 0) <= xp);
+        ensureUnlocks();
+        saveState();
+        updateXpSectionCopy();
+        renderXpLog();
+        updateTabsForXp();
+        renderDashboardHero();
+        renderLoadout();
+        renderGallery();
+        updateGenerateButton();
+    }
+
+    function resetXpForm() {
+        editingXpLogId = null;
+        const amountEl = document.getElementById('bp-xp-amount');
+        const dateEl = document.getElementById('bp-xp-date');
+        const nameEl = document.getElementById('bp-xp-name');
+        const noteEl = document.getElementById('bp-xp-note');
+        if (amountEl) amountEl.value = '';
+        if (dateEl) dateEl.value = todayIso();
+        if (nameEl) nameEl.value = '';
+        if (noteEl) noteEl.value = '';
+    }
+
+    function bindXpAndMilestone() {
+        const form = document.getElementById('bp-xp-form');
+        const amountEl = document.getElementById('bp-xp-amount');
+        const dateEl = document.getElementById('bp-xp-date');
+        const nameEl = document.getElementById('bp-xp-name');
+        const noteEl = document.getElementById('bp-xp-note');
+        const cancelBtn = document.getElementById('bp-xp-cancel');
+        const list = document.getElementById('bp-xp-log');
+        if (!form || !amountEl || !dateEl) return;
+        resetXpForm();
+
+        form.addEventListener('submit', (ev) => {
+            ev.preventDefault();
+            const xp = parseInt(amountEl.value, 10);
+            if (isNaN(xp) || xp <= 0 || String(xp) !== amountEl.value.trim()) {
+                showXpMessage('Enter the XP as a whole number above 0.', true);
+                amountEl.focus();
                 return;
             }
-            if (v < state.currentXp) {
-                errEl.textContent = `XP cannot be lower than current (${state.currentXp.toLocaleString()}).`;
-                errEl.classList.remove('is-hidden');
-                xpInput.value = state.currentXp;
+            const date = dateEl.value;
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+                showXpMessage('Pick a date.', true);
+                dateEl.focus();
                 return;
             }
-            if (v !== state.currentXp) {
-                const newLevel = getLevelFromXp(v + state.passXp);
-                const msg = state.currentXp === 0
-                    ? `You are about to set your current XP to ${v.toLocaleString()}. This will put you in level ${newLevel}. This cannot be undone. Do you confirm?`
-                    : `You are about to add ${(v - state.currentXp).toLocaleString()} XP to your current XP. This will put you in level ${newLevel}. Do you confirm?`;
-                if (!confirm(msg)) {
-                    xpInput.value = state.currentXp;
+            const name = (nameEl ? nameEl.value : '').trim().slice(0, 80);
+            const note = (noteEl ? noteEl.value : '').trim().slice(0, 200);
+            const levelBefore = getLevelFromXp(state.currentXp + state.passXp);
+            let message;
+            const editing = editingXpLogId ? state.xpLog.find(e => e.id === editingXpLogId) : null;
+            if (editing) {
+                Object.assign(editing, { xp, date, name, note });
+                message = 'Entry updated.';
+            } else {
+                const kind = state.xpLog.length === 0 ? 'start' : 'adventure';
+                state.xpLog.push({ id: xpLogEntryId(), kind, date, xp, name, note });
+                message = (kind === 'start' ? 'Starting XP set to ' : 'Added ') + xp.toLocaleString() + ' XP.';
+            }
+            resetXpForm();
+            applyXpChange();
+            const levelAfter = getLevelFromXp(state.currentXp + state.passXp);
+            if (levelAfter > levelBefore) {
+                message += ' Level ' + levelAfter + ' reached: ' + getThemeForLevelTier(levelAfter, 0) + ' unlocked!';
+            } else if (levelAfter < levelBefore) {
+                message += ' Now level ' + levelAfter + '.';
+            }
+            showXpMessage(message, false);
+        });
+
+        if (cancelBtn) {
+            cancelBtn.addEventListener('click', () => {
+                resetXpForm();
+                showXpMessage('');
+                updateXpSectionCopy();
+                renderXpLog();
+            });
+        }
+
+        if (list) {
+            list.addEventListener('click', (ev) => {
+                const btn = ev.target.closest('button[data-xp-action]');
+                if (!btn) return;
+                const id = btn.getAttribute('data-xp-id');
+                const entry = state.xpLog.find(e => e.id === id);
+                if (!entry) return;
+                if (btn.getAttribute('data-xp-action') === 'edit') {
+                    editingXpLogId = id;
+                    amountEl.value = entry.xp;
+                    dateEl.value = entry.date;
+                    if (nameEl) nameEl.value = entry.name || '';
+                    if (noteEl) noteEl.value = entry.note || '';
+                    showXpMessage('');
+                    updateXpSectionCopy();
+                    renderXpLog();
+                    amountEl.focus();
                     return;
                 }
-            }
-            errEl.classList.add('is-hidden');
-            state.currentXp = v;
-            updateXpSectionCopy();
-            updateTabsForXp();
-            const before = state.subTiers.length;
-            ensureUnlocks();
-            renderDashboardHero();
-            if (state.subTiers.length > before) playUnlockSound();
-            saveState();
-            updateGenerateButton();
-        });
+                const newTotal = state.currentXp + state.passXp - entry.xp;
+                const levelNow = getLevelFromXp(state.currentXp + state.passXp);
+                const levelAfter = getLevelFromXp(newTotal);
+                let msg = 'Delete this entry (' + entry.xp.toLocaleString() + ' XP on ' + formatLogDate(entry.date) + ')? Total XP becomes ' + newTotal.toLocaleString() + '.';
+                if (levelAfter < levelNow) msg += ' That drops the character to level ' + levelAfter + ', and the unlocks above it are locked again until the XP is earned back.';
+                if (!confirm(msg)) return;
+                state.xpLog = state.xpLog.filter(e => e.id !== id);
+                if (editingXpLogId === id) resetXpForm();
+                applyXpChange();
+                showXpMessage('Entry deleted.', false);
+            });
+        }
     }
 
     function switchToTab(tabId) {
@@ -1012,21 +1286,64 @@
         const exportBtn = document.getElementById('bp-export-json');
         if (exportBtn) {
             exportBtn.addEventListener('click', () => {
-                const blob = new Blob([JSON.stringify({
-                    schemaVersion: SCHEMA_VERSION,
-                    character: state.character,
-                    currentXp: state.currentXp,
-                    passXp: state.passXp,
-                    subTiers: state.subTiers,
-                    look: state.look,
-                    catalog: state.catalog,
-                    exportedAt: new Date().toISOString()
-                }, null, 2)], { type: 'application/json' });
+                const data = { ...getSaveData(), exportedAt: new Date().toISOString() };
+                const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                const who = ((state.character && state.character.name) || 'character').trim().replace(/[^a-z0-9]+/gi, '-').toLowerCase() || 'character';
                 const a = document.createElement('a');
                 a.href = URL.createObjectURL(blob);
-                a.download = 'cosmetic-battle-pass-build.json';
+                a.download = 'battle-pass-' + who + '-' + todayIso() + '.json';
                 a.click();
-                URL.revokeObjectURL(a.href);
+                setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+            });
+        }
+
+        const importBtn = document.getElementById('bp-import-json');
+        const importFile = document.getElementById('bp-import-file');
+        if (importBtn && importFile) {
+            importBtn.addEventListener('click', () => importFile.click());
+            importFile.addEventListener('change', () => {
+                const f = importFile.files && importFile.files[0];
+                importFile.value = '';
+                if (!f) return;
+                const reader = new FileReader();
+                reader.onload = () => {
+                    let parsed;
+                    try {
+                        parsed = JSON.parse(reader.result);
+                    } catch (_) {
+                        alert('That file is not valid JSON, so nothing was imported.');
+                        return;
+                    }
+                    if (!parsed || parsed.schemaVersion !== SCHEMA_VERSION || typeof parsed.character !== 'object') {
+                        alert('That file is not a Cosmetic Battle Pass backup, so nothing was imported.');
+                        return;
+                    }
+                    const name = (parsed.character && parsed.character.name) || 'this character';
+                    const when = parsed.exportedAt ? ' from ' + new Date(parsed.exportedAt).toLocaleString() : '';
+                    const galleryCount = Array.isArray(parsed.gallery) ? parsed.gallery.length : 0;
+                    // Backups exported before this version have no gallery: keep the current one.
+                    const keepGallery = !Array.isArray(parsed.gallery);
+                    let msg = 'Replace everything here with the backup of ' + name + when + '?';
+                    msg += keepGallery
+                        ? ' That backup has no gallery, so your current gallery is kept.'
+                        : ' It has ' + galleryCount + ' gallery image' + (galleryCount === 1 ? '' : 's') + '.';
+                    msg += ' Your current data will be overwritten.';
+                    if (!confirm(msg)) return;
+                    if (keepGallery) parsed.gallery = state.gallery;
+                    if (!applySavedState(parsed)) {
+                        alert('That backup could not be read, so nothing was imported.');
+                        return;
+                    }
+                    try {
+                        localStorage.setItem(STORAGE_KEY, JSON.stringify(getSaveData()));
+                    } catch (_) {
+                        alert('The backup is too big for this browser storage, so nothing was imported.');
+                        location.reload();
+                        return;
+                    }
+                    location.reload();
+                };
+                reader.readAsText(f);
             });
         }
     }
@@ -1122,7 +1439,7 @@
         const prompt = getFinalPrompt();
 
         if (portraitEl) {
-            portraitEl.textContent = getPortraitSrc() ? 'Portrait base: Current portrait' : 'Portrait base: No portrait yet, generating from scratch';
+            portraitEl.textContent = getPortraitSrc() ? 'Portrait base: Reference portrait' : 'Portrait base: No reference portrait, generating from scratch';
         }
         if (modelEl && modelSelectEl && qualityEl) {
             modelEl.textContent = 'Model: ' + (modelSelectEl.value || 'gpt-image-2.6-flare') + ' · Quality: ' + (qualityEl.value || 'medium');
@@ -1208,7 +1525,8 @@
             }
             if (resultImageWrap && result.imageUrl) renderGenResult(result);
             if (result?.imageUrl) {
-                if (state.gallery.length >= GALLERY_CAP) state.gallery.shift();
+                const latest = getLatestXpLogEntry();
+                const totalXp = state.currentXp + state.passXp;
                 state.gallery.push({
                     id: galleryEntryId(),
                     imageUrl: result.imageUrl,
@@ -1216,7 +1534,11 @@
                     model: result.model,
                     size: result.size,
                     quality: result.quality,
-                    createdAt: result.createdAt
+                    createdAt: result.createdAt,
+                    xpLogId: latest ? latest.id : '',
+                    logDate: latest ? latest.date : todayIso(),
+                    level: getLevelFromXp(totalXp),
+                    xp: totalXp
                 });
                 saveState();
                 renderGallery();
@@ -1327,6 +1649,17 @@
         return 'g' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
     }
 
+    /** "Dec 7, 2026 · Level 6 · The Drowned Temple" — from the linked XP log entry when it still exists. */
+    function getGalleryCaption(entry) {
+        const logEntry = entry.xpLogId ? (state.xpLog || []).find(e => e.id === entry.xpLogId) : null;
+        const date = logEntry ? logEntry.date : (entry.logDate || (entry.createdAt ? String(entry.createdAt).slice(0, 10) : ''));
+        const parts = [];
+        if (date) parts.push(formatLogDate(date));
+        if (entry.level) parts.push('Level ' + entry.level);
+        if (logEntry && logEntry.name) parts.push(logEntry.name);
+        return parts.join(' · ');
+    }
+
     function renderGallery() {
         const container = document.getElementById('bp-gallery');
         if (!container) return;
@@ -1344,6 +1677,9 @@
                 img.src = src;
                 img.alt = entry.caption || entry.promptUsed?.slice(0, 40) || 'Gallery image';
             }
+            const caption = document.createElement('div');
+            caption.className = 'bp-gallery-caption';
+            caption.textContent = getGalleryCaption(entry);
             const actions = document.createElement('div');
             actions.className = 'bp-gallery-item-actions';
             const dl = document.createElement('button');
@@ -1368,6 +1704,7 @@
             actions.appendChild(setPortrait);
             actions.appendChild(del);
             item.appendChild(img || document.createElement('div'));
+            if (caption.textContent) item.appendChild(caption);
             item.appendChild(actions);
             container.appendChild(item);
         });
@@ -1606,7 +1943,11 @@
                 r.onload = async () => {
                     let dataUrl = r.result;
                     dataUrl = await compressImageDataUrl(dataUrl, 800);
-                    state.character.portraitDataUrl = dataUrl;
+                    // An uploaded image is the original art: it becomes the reference, and the
+                    // card shows it until a generated look is set as the display portrait.
+                    state.character.referencePortraitDataUrl = dataUrl;
+                    state.character.referencePortraitUrl = '';
+                    state.character.portraitDataUrl = '';
                     state.character.portraitUrl = '';
                     saveState();
                     renderHeroPortrait();
@@ -1614,6 +1955,44 @@
                 };
                 r.readAsDataURL(f);
                 fileEl.value = '';
+            });
+        }
+        const fromDisplayBtn = document.getElementById('bp-reference-from-display');
+        if (fromDisplayBtn) {
+            fromDisplayBtn.addEventListener('click', () => {
+                const c = state.character;
+                const displaySrc = getDisplayPortraitSrc();
+                if (!displaySrc) return;
+                if (!confirm('Use the current display portrait as the reference? Future looks will be generated from it.')) return;
+                if (displaySrc.startsWith('data:')) {
+                    c.referencePortraitDataUrl = displaySrc;
+                    c.referencePortraitUrl = '';
+                } else {
+                    c.referencePortraitUrl = displaySrc;
+                    c.referencePortraitDataUrl = '';
+                }
+                c.portraitDataUrl = '';
+                c.portraitUrl = '';
+                saveState();
+                renderHeroPortrait();
+                renderGeneratePreview();
+            });
+        }
+        const clearRefBtn = document.getElementById('bp-reference-clear');
+        if (clearRefBtn) {
+            clearRefBtn.addEventListener('click', () => {
+                if (!confirm('Remove the reference portrait? Looks will be generated from scratch until you add one.')) return;
+                const c = state.character;
+                // Keep it visible on the card if nothing else is shown there.
+                if (!c.portraitDataUrl && !c.portraitUrl) {
+                    c.portraitDataUrl = c.referencePortraitDataUrl || '';
+                    c.portraitUrl = c.referencePortraitUrl || '';
+                }
+                c.referencePortraitDataUrl = '';
+                c.referencePortraitUrl = '';
+                saveState();
+                renderHeroPortrait();
+                renderGeneratePreview();
             });
         }
         function triggerUpload() {
@@ -1633,11 +2012,12 @@
     function init() {
         loadState();
         state.character.gearPool = state.character.gearPool || [];
-        ensureUnlocks();
+        ensureUnlocks({ silent: true });
         renderDashboardHero();
         renderCharacterCard();
         bindHeroPortrait();
         bindXpAndMilestone();
+        renderXpLog();
         bindTabs();
         bindTabNavButtons();
         bindCharacterForm();

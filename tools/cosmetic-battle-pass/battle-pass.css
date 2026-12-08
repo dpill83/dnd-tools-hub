@@ -387,8 +387,40 @@
 .bp-xp-row { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; margin-bottom: 1rem; }
 .bp-xp-row label { font-weight: 600; }
 .bp-xp-row input[type="number"] { width: 8rem; padding: 0.5rem; border-radius: 6px; border: 2px solid var(--border); background: var(--input-bg); color: var(--text); }
-.bp-xp-error { color: var(--error); font-size: 0.9rem; margin-top: 0.25rem; }
+.bp-xp-error { color: var(--error); font-size: 0.9rem; margin-top: 0.25rem; display: block; }
+.bp-xp-error.is-success { color: var(--success); }
 .bp-xp-error.is-hidden { display: none !important; }
+
+/* XP log */
+.bp-xp-total { font-size: 1.1rem; margin: 0 0 1rem; }
+.bp-xp-form { display: flex; flex-direction: column; gap: 0.75rem; max-width: 34rem; }
+.bp-xp-form-row { display: flex; gap: 1rem; flex-wrap: wrap; }
+.bp-xp-field { display: flex; flex-direction: column; gap: 0.25rem; font-weight: 600; font-size: 0.9rem; }
+.bp-xp-field-wide { flex: 1 1 100%; }
+.bp-xp-field input { padding: 0.5rem; border-radius: 6px; border: 2px solid var(--border); background: var(--input-bg); color: var(--text); font: inherit; font-weight: 400; }
+.bp-xp-field input[type="number"] { width: 10rem; }
+.bp-xp-form-actions { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
+.bp-xp-log-wrap { margin-top: 1.5rem; }
+.bp-xp-log-wrap h3 { margin: 0 0 0.5rem; }
+.bp-xp-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.bp-xp-log-item { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; padding: 0.6rem 0.75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.bp-xp-log-item.is-editing { border-color: var(--primary-color); box-shadow: 0 0 0 1px var(--primary-color); }
+.bp-xp-log-main { min-width: 0; }
+.bp-xp-log-top { display: flex; gap: 0.75rem; align-items: baseline; flex-wrap: wrap; }
+.bp-xp-log-amount { font-weight: 700; }
+.bp-xp-log-date, .bp-xp-log-note { color: var(--text-light); font-size: 0.9rem; }
+.bp-xp-log-name { margin-top: 0.15rem; }
+.bp-xp-log-note { margin-top: 0.15rem; overflow-wrap: anywhere; }
+.bp-xp-log-actions { display: flex; gap: 0.4rem; flex-shrink: 0; }
+.bp-xp-log-actions button { padding: 0.25rem 0.5rem; font-size: 0.85rem; }
+
+/* Reference portrait */
+.bp-reference-row { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+.bp-reference-thumb-wrap { width: 96px; height: 128px; border: 2px dashed var(--border); border-radius: 8px; display: flex; align-items: center; justify-content: center; overflow: hidden; background: var(--surface); flex-shrink: 0; }
+.bp-reference-img { width: 100%; height: 100%; object-fit: cover; }
+.bp-reference-empty { color: var(--text-light); font-size: 0.85rem; }
+.bp-reference-actions { display: flex; flex-direction: column; gap: 0.5rem; align-items: flex-start; }
+.bp-actions-card .btn-secondary { margin-right: 0.5rem; margin-bottom: 0.5rem; }
 #bp-gear-error.is-hidden { display: none !important; }
 
 /* Tier cards – fantasy style: rounded, theme glow, micro-animation */
@@ -1222,6 +1254,7 @@
     background: var(--card-bg);
 }
 .bp-gallery-item img { width: 100%; height: 120px; object-fit: contain; display: block; background: var(--surface); cursor: pointer; }
+.bp-gallery-caption { padding: 0.4rem 0.5rem 0; font-size: 0.8rem; color: var(--text-light); line-height: 1.3; }
 .bp-gallery-item-actions { padding: 0.5rem; display: flex; gap: 0.5rem; flex-wrap: wrap; }
 
 /* Lightbox (Discord-style enlarged image) */
