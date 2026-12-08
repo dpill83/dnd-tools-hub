@@ -942,8 +942,12 @@
         const newest = getLoadoutMaterials().slice(-1)[0];
         const slots = (state.look?.slots || []).filter(sl => (sl.gearType || '') !== 'None');
         const alreadyEquipped = slots.length > 0 && slots.every(sl => (sl.material || '') === newest);
+        // Before the character is set up the Loadout is locked, so neither shortcut applies yet.
+        const loadoutLocked = isTabLocked('dashboard');
+        const loadoutBtn = document.getElementById('bp-reveal-loadout');
+        if (loadoutBtn) loadoutBtn.classList.toggle('is-hidden', loadoutLocked);
         if (equipBtn) {
-            equipBtn.classList.toggle('is-hidden', !newest || alreadyEquipped || slots.length === 0);
+            equipBtn.classList.toggle('is-hidden', loadoutLocked || !newest || alreadyEquipped || slots.length === 0);
             equipBtn.textContent = 'Equip ' + newest + ' on all slots';
             equipBtn.setAttribute('data-material', newest || '');
         }
@@ -964,7 +968,7 @@
             }
             if (e.target.closest('#bp-reveal-loadout')) {
                 closeUnlockReveal();
-                switchToTab('dashboard');
+                if (!isTabLocked('dashboard')) switchToTab('dashboard');
                 return;
             }
             const equip = e.target.closest('#bp-reveal-equip');
