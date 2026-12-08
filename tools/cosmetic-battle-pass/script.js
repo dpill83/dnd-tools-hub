@@ -1455,10 +1455,15 @@
         }
     }
 
-    /** Save a generated look to the gallery, tied to the latest XP log entry. Returns the new gallery entry. */
-    function addGeneratedToGallery(result) {
-        const latest = getLatestXpLogEntry();
-        const totalXp = getTotalXp();
+    /**
+     * Save a generated look to the gallery. It is tied to the given XP log entry (the walkthrough passes its own),
+     * or else to the latest one. Level and XP are those at that entry. Returns the new gallery entry.
+     */
+    function addGeneratedToGallery(result, xpLogId) {
+        const chosen = xpLogId ? (state.xpLog || []).find(e => e.id === xpLogId) : null;
+        const latest = chosen || getLatestXpLogEntry();
+        const node = latest ? getTimelineEntries().find(n => n.entry.id === latest.id) : null;
+        const totalXp = node ? node.total : getTotalXp();
         const entry = {
             id: galleryEntryId(),
             imageUrl: result.imageUrl,
@@ -1753,7 +1758,7 @@
         flowState.busy = false;
         again.disabled = false;
         if (outcome.ok) {
-            const entry = addGeneratedToGallery(outcome.data);
+            const entry = addGeneratedToGallery(outcome.data, flowState.entryId);
             flowState.images.push(entry.id);
             status.textContent = flowState.images.length > 1 ? 'Another look is ready.' : 'The new look is ready. It\'s saved in the gallery.';
         } else {
