@@ -6,18 +6,11 @@
     const SCHEMA_VERSION = '1.0.0';
     const STORAGE_KEY = 'dnd-cosmetic-battle-pass';
     const SOUND_STORAGE_KEY = 'dnd-cosmetic-battle-pass-sound';
-    const MAX_TIERS_IN_PROMPT = 12;
 
     const GEAR_TYPES = ['Breastplate', 'Shield', 'Mace', 'Boots', 'Pants', 'Cloak', 'Belt', 'Gloves', 'Helm', 'Accent', 'None'];
     const LOADOUT_TIERS = ['T0', 'T1', 'T2', 'T3'];
 
     const TIER_NAMES = { 0: 'Subtle', 1: 'Noticeable', 2: 'Ornate', 3: 'Signature' };
-    const TIER_DESCRIPTIONS = {
-        0: 'minimal trim, starter detail',
-        1: 'clearer upgrade, more visible trim/texture',
-        2: 'layered embellishment, emblem work',
-        3: 'fully realized matched set, most elaborate'
-    };
 
     function tierToIndex(tier) {
         if (tier == null || tier === '') return 0;
@@ -34,9 +27,6 @@
         return TIER_NAMES[tierToIndex(tier)] || TIER_NAMES[0];
     }
 
-    function getTierDescription(tier) {
-        return TIER_DESCRIPTIONS[tierToIndex(tier)] || TIER_DESCRIPTIONS[0];
-    }
 
     function getEffectiveTier(slot, index) {
         if (state.look?.slotTierOverride?.[index]) return slot.tier || 'T0';
@@ -67,18 +57,6 @@
         return `<svg class="bp-tier-icon" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
     }
 
-    const GEAR_DESCRIPTORS = {
-        Gloves: 'worn and practical, subtle stitching, slightly scuffed edges',
-        Pants: 'tailored fit, reinforced knees, travel-worn creases',
-        Cloak: 'layered trim and embroidery, weathered hem, drape matches the current pose',
-        Belt: 'simple buckle, small utility pouches, worn patina',
-        Boots: 'sturdy soles, laced or buckled, light wear',
-        Breastplate: 'fitted, visible trim and fastenings, battle-ready',
-        Shield: 'faced with material, reinforced rim, worn grip',
-        Helm: 'fitted to the head, visible trim, practical design',
-        Mace: 'weighted head, grip wrap, balanced',
-        Accent: 'subtle trim or emblem, matches the set'
-    };
 
     function getCurrentTierMaterial() {
         const xp = state.currentXp + state.passXp;
@@ -97,13 +75,6 @@
         ];
     }
 
-    const PROMPT_TEMPLATES = {
-        0: 'Fantasy [class] [gear] with basic [theme] [application] on the handle/edges, simple etched [motif] details starting to show, battle-ready and worn, [artStyle] D&D art style.',
-        1: 'Fantasy [gear] for a [class], with added [theme] [application] over prior design, central [motif] emerging strongly, consistent with other equipped items.',
-        2: 'Upgraded [class] [gear] with thicker or more intricate [theme] [application] over previous elements, reinforced structure and subtle [effect] from the material, building directly on prior active tiers.',
-        3: 'Matched evolving set featuring [gear] fully layered with ornate [theme] details incorporating all prior active upgrades across equipped items, prominent [motif], elegant relic vibe, [artStyle] high-fantasy composition, highly detailed.',
-        4: 'Matched evolving set featuring [gear] fully layered with ornate [theme] details incorporating all prior active upgrades across equipped items, prominent [motif], elegant relic vibe, [artStyle] high-fantasy composition, highly detailed.'
-    };
 
     const NARRATIVE_TEMPLATES = {
         0: '[Theme] adds the first touch of durability and character.',
@@ -208,7 +179,6 @@
         reseedCounter: 0,
         subTiers: [],
         gallery: [],
-        lastGeneratedState: null,
         soundEnabled: false,
         look: { slots: [] },
         catalog: { customGear: [] }
@@ -342,14 +312,18 @@
     const { getLevelFromXp, getAllUnlockedSubTiers, getSubTierThresholds, getThemeForLevelTier, THEME_NAMES, THEMES } = window.BattlePassData;
 
     /** Materials available in Loadout for current XP level (themes for levels 1 through level). */
-    function getLoadoutMaterials() {
-        const xp = state.currentXp + state.passXp;
+    function getTotalXp() {
+        return state.currentXp + state.passXp;
+    }
+
+    function getLoadoutMaterials(xpOverride) {
+        const xp = xpOverride != null ? xpOverride : getTotalXp();
         const level = Math.min(20, Math.max(1, getLevelFromXp(xp)));
         return THEME_NAMES.slice(0, level);
     }
 
-    function getMaxUnlockedTierIndex() {
-        const xp = state.currentXp + state.passXp;
+    function getMaxUnlockedTierIndex(xpOverride) {
+        const xp = xpOverride != null ? xpOverride : getTotalXp();
         const level = getLevelFromXp(xp);
         const thresholds = getSubTierThresholds(level);
         if (!thresholds.length) return 0;
@@ -361,16 +335,16 @@
     }
 
     /** Max tier (0–3) allowed for a given material. Earlier materials (e.g. Lace when current is Leather) get all 4 tiers. */
-    function getMaxUnlockedTierIndexForMaterial(material) {
+    function getMaxUnlockedTierIndexForMaterial(material, xpOverride) {
         const mat = (material || '').trim() || 'Leather';
-        const xp = state.currentXp + state.passXp;
+        const xp = xpOverride != null ? xpOverride : getTotalXp();
         const level = getLevelFromXp(xp);
         const currentTheme = getThemeForLevelTier(level, 0);
         const currentThemeIndex = THEME_NAMES.indexOf(currentTheme);
         const materialIndex = THEME_NAMES.indexOf(mat);
         if (materialIndex < 0) return 3;
         if (materialIndex < currentThemeIndex) return 3;
-        if (materialIndex === currentThemeIndex) return getMaxUnlockedTierIndex();
+        if (materialIndex === currentThemeIndex) return getMaxUnlockedTierIndex(xp);
         return 0;
     }
 
@@ -431,82 +405,11 @@
         return { nextMeta, list, newlyAdded };
     }
 
-    function buildCumulativePrompts(character, activeSubTiers, themesData) {
-        const cls = character.class || 'adventurer';
-        const artStyle = character.artStyle || 'epic high-fantasy';
-        const motif = character.motif || 'personal motif';
-        const gearById = {};
-        (character.gearPool || []).forEach(g => { gearById[g.id] = g.label; });
 
-        const capped = activeSubTiers.length > MAX_TIERS_IN_PROMPT
-            ? activeSubTiers.slice(-MAX_TIERS_IN_PROMPT)
-            : activeSubTiers;
-        const parts = [];
-        for (const s of capped) {
-            const themeName = getThemeForLevelTier(s.level, s.tier);
-            const gear = gearById[s.selectedGearId] || 'gear';
-            const app = s.application || 'detail';
-            const effect = s.effect || 'effect';
-            const template = PROMPT_TEMPLATES[s.tier] || PROMPT_TEMPLATES[0];
-            const filled = template
-                .replace(/\[class\]/g, cls)
-                .replace(/\[gear\]/g, gear)
-                .replace(/\[theme\]/g, themeName)
-                .replace(/\[application\]/g, app)
-                .replace(/\[motif\]/g, motif)
-                .replace(/\[artStyle\]/g, artStyle)
-                .replace(/\[effect\]/g, effect);
-            parts.push(filled);
-        }
 
-        const standaloneGearPrompt = parts.length ? parts.join(' ') : 'No active tiers—toggle some on.';
-        const placeholderCharacterPrompt = `Fantasy ${cls} adventurer in starting gear, ${artStyle} D&D art style.`;
-        const hasPortrait = !!getPortraitSrc();
-        const compositePrompt = hasPortrait
-            ? `Take this exact character portrait and equip the character with this precisely upgraded gear: ${standaloneGearPrompt}. Keep original pose, face, clothing, lighting, and ${artStyle}. Preserve existing ${motif}.`
-            : `Use this character prompt first to create a base portrait: "${placeholderCharacterPrompt}". Then equip that character with: ${standaloneGearPrompt}. Preserve pose, face, and ${artStyle}.`;
 
-        return { standaloneGearPrompt, compositePrompt, placeholderCharacterPrompt };
-    }
 
-    function getActiveSubTiers() {
-        return state.subTiers.filter(s => s.active).sort((a, b) => a.level - b.level || a.tier - b.tier);
-    }
 
-    function getLoadoutSummary() {
-        const slots = state.look?.slots || [];
-        return slots.map((s, i) => {
-            const gt = (s.gearType || 'Accent').trim() || 'Accent';
-            if (gt === 'None') return null;
-            const mat = (s.material || 'Leather').trim() || 'Leather';
-            const tierName = getTierName(getEffectiveTier(s, i));
-            const label = gt === 'Accent' ? `${gt}: ${mat}, ${tierName} (generic trim)` : `${gt}: ${mat}, ${tierName}`;
-            return label;
-        }).filter(Boolean);
-    }
-
-    function turnOnAllTiers() {
-        state.subTiers.forEach(s => { s.active = true; });
-        saveState();
-        renderAccordions();
-        updateGenerateButton();
-    }
-
-    function turnOffAllTiers() {
-        state.subTiers.forEach(s => { s.active = false; });
-        saveState();
-        renderAccordions();
-        updateGenerateButton();
-    }
-
-    function hasNewContentSinceLastGenerate() {
-        if (!state.lastGeneratedState) return true;
-        const active = getActiveSubTiers();
-        const prev = state.lastGeneratedState;
-        if (prev.activeCount !== active.length) return true;
-        const str = JSON.stringify(active.map(s => ({ level: s.level, tier: s.tier, active: s.active })));
-        return str !== prev.activeSignature;
-    }
 
     // --- Unlock sound (optional) ---
     function playUnlockSound() {
@@ -645,20 +548,6 @@
         }
     }
 
-    function renderTierCardReadOnly(s, level, themeName, container) {
-        const gearLabel = (state.character.gearPool.find(g => g.id === s.selectedGearId) || {}).label || '—';
-        const card = document.createElement('div');
-        card.className = 'bp-tier-card';
-        card.setAttribute('data-level', level);
-        card.setAttribute('title', s.narrative);
-        card.innerHTML = `
-            <div class="bp-tier-icon">${getThemeEmoji(themeName)}</div>
-            <div class="bp-tier-theme-name">${themeName} T${s.tier}</div>
-            <div class="bp-tier-gear">${gearLabel}</div>
-            <div class="bp-tier-narrative">${(s.narrative || '').slice(0, 60)}…</div>
-        `;
-        container.appendChild(card);
-    }
 
     function getGearTypesForLoadout() {
         const custom = (state.catalog?.customGear || []).map(g => g.name || g.label).filter(Boolean);
@@ -777,59 +666,7 @@
         }
     }
 
-    function renderAccordions() {
-        const xp = state.currentXp + state.passXp;
-        const currentLevel = getLevelFromXp(xp);
-        const byLevel = {};
-        state.subTiers.forEach(s => {
-            if (!byLevel[s.level]) byLevel[s.level] = [];
-            byLevel[s.level].push(s);
-        });
-        const container = document.getElementById('bp-accordions');
-        if (!container) return;
-        const filterSearch = (document.getElementById('bp-filter-search') || {}).value || '';
-        const search = filterSearch.toLowerCase();
-        const levels = Object.keys(byLevel).map(Number).sort((a, b) => a - b);
-        container.innerHTML = '';
-        if (state.subTiers.length === 0) {
-            container.innerHTML = '<p class="help-text bp-help-light">Add at least 2 gear items (Gear tab) and enter XP to unlock tiers.</p>';
-            return;
-        }
-        for (const level of levels) {
-            const themeName = getThemeForLevelTier(level, 0);
-            const cards = byLevel[level];
-            const visible = cards.filter(s => {
-                const gearLabel = (state.character.gearPool.find(g => g.id === s.selectedGearId) || {}).label || '';
-                const text = `${level} ${themeName} ${gearLabel} ${s.narrative}`.toLowerCase();
-                return !search || text.includes(search);
-            });
-            if (visible.length === 0) continue;
-            const accordion = document.createElement('div');
-            accordion.className = 'bp-accordion open';
-            accordion.innerHTML = `
-                <button type="button" class="bp-accordion-header" aria-expanded="true">
-                    <span>Level ${level} – ${themeName}</span>
-                    <span class="bp-accordion-icon">▶</span>
-                </button>
-                <div class="bp-accordion-content"></div>
-            `;
-            const content = accordion.querySelector('.bp-accordion-content');
-            const headerBtn = accordion.querySelector('.bp-accordion-header');
-            const grid = document.createElement('div');
-            grid.className = 'bp-tier-cards-grid';
-            visible.forEach(s => renderTierCardReadOnly(s, level, themeName, grid));
-            content.appendChild(grid);
-            headerBtn.addEventListener('click', () => accordion.classList.toggle('open'));
-            container.appendChild(accordion);
-        }
-    }
 
-    function syncTiersAfterGearChange() {
-        ensureUnlocks();
-        renderDashboardHero();
-        renderAccordions();
-        updateGenerateButton();
-    }
 
     function getThemeEmoji(name) {
         const map = { Cotton: '🧵', Wool: '🧶', Lace: '🎀', Leather: '👜', Silk: '👘', Wood: '🪵', Pottery: '🫖', Tin: '🥫', Bronze: '🥉', Iron: '⚙️', Steel: '🔩', Porcelain: '🪆', Crystal: '💎', Silver: '🥈', Pearl: '🦪', Coral: '🪸', Ruby: '🔴', Sapphire: '🔵', Gold: '🥇', Diamond: '💠' };
@@ -846,18 +683,18 @@
 
     function isTabLocked(tabId) {
         if (state.currentXp === 0) {
-            return ['character', 'catalog', 'dashboard', 'generate'].includes(tabId);
+            return ['character', 'catalog', 'dashboard', 'generate', 'timeline'].includes(tabId);
         }
         const charOk = isCharacterSatisfied();
         const gearOk = isGearSatisfied();
         if (tabId === 'character') return false;
         if (tabId === 'catalog') return !charOk;
-        if (tabId === 'dashboard' || tabId === 'generate') return !charOk || !gearOk;
+        if (tabId === 'dashboard' || tabId === 'generate' || tabId === 'timeline') return !charOk || !gearOk;
         return false;
     }
 
     function updateTabsForXp() {
-        const tabOrder = ['xp', 'character', 'catalog', 'dashboard', 'generate', 'settings'];
+        const tabOrder = ['xp', 'character', 'catalog', 'dashboard', 'generate', 'timeline', 'settings'];
         let activeTabId = null;
         document.querySelectorAll('.bp-tab').forEach(tab => {
             const tabId = tab.getAttribute('data-tab');
@@ -1026,6 +863,127 @@
         });
     }
 
+    // --- Unlock reveal ---
+
+    /** Which materials the Loadout offers at this XP, and the highest tier (0-3) each allows. */
+    function getUnlockSnapshot(xp) {
+        const snap = {};
+        getLoadoutMaterials(xp).forEach(m => { snap[m] = getMaxUnlockedTierIndexForMaterial(m, xp); });
+        return snap;
+    }
+
+    /** What a rise in XP opened up: new materials, and higher tiers on ones already available. Newest material first. */
+    function diffUnlocks(before, after) {
+        const out = [];
+        Object.keys(after).forEach(m => {
+            const from = before[m] != null ? before[m] : -1;
+            if (after[m] > from) out.push({ material: m, from, to: after[m], isNew: from < 0 });
+        });
+        return out.sort((a, b) => THEME_NAMES.indexOf(b.material) - THEME_NAMES.indexOf(a.material));
+    }
+
+    function getUnlockBadge(u) {
+        if (u.isNew) return 'New material';
+        if (u.to === 3 && u.to - u.from > 1) return 'All tiers unlocked';
+        if (u.to - u.from > 1) return 'Up to ' + getTierName(u.to) + ' tier';
+        return getTierName(u.to) + ' tier unlocked';
+    }
+
+    function getUnlockNarrative(u) {
+        const theme = THEMES[u.material] || {};
+        const effect = (theme.effect && theme.effect[u.to % theme.effect.length]) || 'character';
+        return (NARRATIVE_TEMPLATES[u.to] || NARRATIVE_TEMPLATES[0]).replace('[Theme]', u.material).replace('[effect]', effect);
+    }
+
+    function closeUnlockReveal() {
+        const el = document.getElementById('bp-unlock-reveal');
+        if (!el) return;
+        el.classList.remove('bp-reveal-open');
+        el.setAttribute('aria-hidden', 'true');
+    }
+
+    function openUnlockReveal(unlocks) {
+        const el = document.getElementById('bp-unlock-reveal');
+        const list = document.getElementById('bp-reveal-list');
+        const sub = document.getElementById('bp-reveal-sub');
+        const equipBtn = document.getElementById('bp-reveal-equip');
+        if (!el || !list || !unlocks.length) return;
+        list.innerHTML = '';
+        unlocks.forEach(u => {
+            const li = document.createElement('li');
+            li.className = 'bp-reveal-item' + (u.isNew ? ' is-new' : '');
+            const icon = document.createElement('span');
+            icon.className = 'bp-reveal-icon';
+            icon.setAttribute('aria-hidden', 'true');
+            icon.textContent = getThemeEmoji(u.material);
+            const body = document.createElement('div');
+            body.className = 'bp-reveal-body';
+            const title = document.createElement('div');
+            title.className = 'bp-reveal-item-title';
+            const name = document.createElement('strong');
+            name.textContent = u.material;
+            const badge = document.createElement('span');
+            badge.className = 'bp-reveal-badge';
+            badge.textContent = getUnlockBadge(u);
+            title.appendChild(name);
+            title.appendChild(badge);
+            const detail = document.createElement('div');
+            detail.className = 'bp-reveal-detail';
+            detail.textContent = getUnlockNarrative(u) + (u.isNew ? ' Available up to ' + getTierName(u.to) + '.' : '');
+            body.appendChild(title);
+            body.appendChild(detail);
+            li.appendChild(icon);
+            li.appendChild(body);
+            list.appendChild(li);
+        });
+        const level = getLevelFromXp(getTotalXp());
+        if (sub) sub.textContent = 'Level ' + level + ' \u00b7 ' + getTotalXp().toLocaleString() + ' XP';
+        // Offer to put the newest material on every slot, unless it is already there.
+        const newest = getLoadoutMaterials().slice(-1)[0];
+        const slots = (state.look?.slots || []).filter(sl => (sl.gearType || '') !== 'None');
+        const alreadyEquipped = slots.length > 0 && slots.every(sl => (sl.material || '') === newest);
+        if (equipBtn) {
+            equipBtn.classList.toggle('is-hidden', !newest || alreadyEquipped || slots.length === 0);
+            equipBtn.textContent = 'Equip ' + newest + ' on all slots';
+            equipBtn.setAttribute('data-material', newest || '');
+        }
+        el.classList.add('bp-reveal-open');
+        el.setAttribute('aria-hidden', 'false');
+        const focusTarget = (equipBtn && !equipBtn.classList.contains('is-hidden')) ? equipBtn : document.getElementById('bp-reveal-close');
+        // The dialog is still hidden until its fade-in starts, so focus on the next frame.
+        if (focusTarget) setTimeout(() => focusTarget.focus(), 50);
+    }
+
+    function bindUnlockReveal() {
+        const el = document.getElementById('bp-unlock-reveal');
+        if (!el) return;
+        el.addEventListener('click', (e) => {
+            if (e.target.closest('#bp-reveal-close') || e.target.classList.contains('bp-reveal-backdrop')) {
+                closeUnlockReveal();
+                return;
+            }
+            if (e.target.closest('#bp-reveal-loadout')) {
+                closeUnlockReveal();
+                switchToTab('dashboard');
+                return;
+            }
+            const equip = e.target.closest('#bp-reveal-equip');
+            if (equip) {
+                const mat = equip.getAttribute('data-material');
+                if (!mat) return;
+                (state.look?.slots || []).forEach(sl => { if ((sl.gearType || '') !== 'None') sl.material = mat; });
+                saveState();
+                renderLoadout();
+                renderGeneratePreview();
+                closeUnlockReveal();
+                showXpMessage(mat + ' equipped on all slots. Open Generate & Gallery to see the new look.', false);
+            }
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && el.classList.contains('bp-reveal-open')) closeUnlockReveal();
+        });
+    }
+
     function resetXpForm() {
         editingXpLogId = null;
         const amountEl = document.getElementById('bp-xp-amount');
@@ -1066,6 +1024,7 @@
             const name = (nameEl ? nameEl.value : '').trim().slice(0, 80);
             const note = (noteEl ? noteEl.value : '').trim().slice(0, 200);
             const levelBefore = getLevelFromXp(state.currentXp + state.passXp);
+            const unlocksBefore = getUnlockSnapshot(getTotalXp());
             let message;
             const editing = editingXpLogId ? state.xpLog.find(e => e.id === editingXpLogId) : null;
             if (editing) {
@@ -1085,6 +1044,8 @@
                 message += ' Now level ' + levelAfter + '.';
             }
             showXpMessage(message, false);
+            const unlocked = diffUnlocks(unlocksBefore, getUnlockSnapshot(getTotalXp()));
+            if (unlocked.length) openUnlockReveal(unlocked);
         });
 
         if (cancelBtn) {
@@ -1146,6 +1107,7 @@
         }
         if (tabId === 'catalog') renderCatalog();
         if (tabId === 'generate') renderGeneratePreview();
+        if (tabId === 'timeline') renderTimeline();
     }
 
     function bindTabs() {
@@ -1213,15 +1175,6 @@
             soundEl.addEventListener('change', () => {
                 state.soundEnabled = soundEl.checked;
                 try { localStorage.setItem(SOUND_STORAGE_KEY, soundEl.checked ? 'true' : 'false'); } catch (_) {}
-            });
-        }
-        const reseedBtn = document.getElementById('bp-reseed-btn');
-        if (reseedBtn) {
-            reseedBtn.addEventListener('click', () => {
-                state.reseedCounter += 1;
-                saveState();
-                reseedBtn.textContent = 'Reseeded! Future unlocks will use new choices.';
-                setTimeout(() => { reseedBtn.textContent = 'Reseed future unlocks (new random gear/effects for next tiers only)'; }, 2000);
             });
         }
     }
@@ -1368,68 +1321,33 @@
 
     let lastGenResult = null;
 
-    /** Build the same cumulative prompt as buildCumulativePrompts but scoped to the 4 loadout slots + their active tiers. */
+    /** The image prompt: each loadout slot described with its own material wording and tier. */
     function buildLookPrompt() {
+        const W = window.BattlePassWording;
         const slots = (state.look?.slots || []).slice(0, 4);
-        const activeFromLoadout = [];
+        const motif = (state.character && state.character.motif || '').trim();
+        const items = [];
         for (let i = 0; i < slots.length; i++) {
             const s = slots[i];
             const gt = (s.gearType || 'Accent').trim() || 'Accent';
             if (gt === 'None') continue;
             const mat = (s.material || 'Leather').trim() || 'Leather';
             const matCap = mat.charAt(0).toUpperCase() + mat.slice(1).toLowerCase();
-            const theme = THEMES[matCap] || THEMES['Leather'];
-            const app = (theme && theme.application && theme.application[0]) ? theme.application[0] : 'detail';
-            const effect = (theme && theme.effect && theme.effect[0]) ? theme.effect[0] : 'effect';
-            const maxTierForMat = getMaxUnlockedTierIndexForMaterial(mat);
-            const tierIndex = Math.min(tierToIndex(getEffectiveTier(s, i)), maxTierForMat);
-            const gearLabel = matCap + ' ' + gt.toLowerCase();
-            activeFromLoadout.push({
-                level: i,
-                tier: tierIndex,
-                gearLabel,
-                themeName: matCap,
-                application: app,
-                effect
-            });
+            const tierIndex = Math.min(tierToIndex(getEffectiveTier(s, i)), getMaxUnlockedTierIndexForMaterial(matCap));
+            const gearName = gt === 'Accent' ? 'accent pieces (trim, jewelry, small details)' : gt.toLowerCase();
+            items.push(`${items.length + 1}) ${matCap} ${gearName}, ${getTierName(tierIndex)} tier: ${W.getMaterialWording(matCap, gt)}; ${W.getTierWording(tierIndex, motif)}.`);
         }
-        if (activeFromLoadout.length === 0) return null;
+        if (items.length === 0) return null;
 
         const cls = (state.character && state.character.class) ? state.character.class : 'adventurer';
         const artStyle = (state.character && state.character.artStyle) ? state.character.artStyle : 'epic high-fantasy';
-        const motif = (state.character && state.character.motif) ? state.character.motif : 'personal motif';
-        const parts = [];
-        for (const s of activeFromLoadout) {
-            const template = PROMPT_TEMPLATES[s.tier] || PROMPT_TEMPLATES[0];
-            const filled = template
-                .replace(/\[class\]/g, cls)
-                .replace(/\[gear\]/g, s.gearLabel)
-                .replace(/\[theme\]/g, s.themeName)
-                .replace(/\[application\]/g, s.application)
-                .replace(/\[motif\]/g, motif)
-                .replace(/\[artStyle\]/g, artStyle)
-                .replace(/\[effect\]/g, s.effect);
-            parts.push(filled);
-        }
-        const standaloneGearPrompt = parts.join(' ');
-        const materialsPerItem = slots
-            .filter(s => (s.gearType || '').trim() && (s.gearType || '').trim() !== 'None')
-            .map(s => {
-                const gt = (s.gearType || 'Accent').trim();
-                const mat = (s.material || 'Leather').trim();
-                const matCap = mat.charAt(0).toUpperCase() + mat.slice(1).toLowerCase();
-                return gt + '=' + matCap;
-            })
-            .join(', ');
-        const gearPromptWithMaterials = materialsPerItem
-            ? 'Materials per item: ' + materialsPerItem + '. ' + standaloneGearPrompt
-            : standaloneGearPrompt;
+        const gearText = 'Gear, one item at a time (each item uses only its own material): ' + items.join(' ');
+        const motifText = motif ? ` Keep the ${motif} consistent wherever it appears.` : '';
         const hasPortrait = !!getPortraitSrc();
         const placeholderCharacterPrompt = `Fantasy ${cls} adventurer in starting gear, ${artStyle} D&D art style.`;
-        const compositePrompt = hasPortrait
-            ? `Take this exact character portrait and equip the character with this precisely upgraded gear: ${gearPromptWithMaterials}. Keep original pose, face, clothing, lighting, and ${artStyle}. Preserve existing ${motif}.`
-            : `Use this character prompt first to create a base portrait: "${placeholderCharacterPrompt}". Then equip that character with: ${gearPromptWithMaterials}. Preserve pose, face, and ${artStyle}.`;
-        return compositePrompt;
+        return hasPortrait
+            ? `Take this exact character portrait and equip the character with this upgraded gear. ${gearText} Keep the original pose, face, body, lighting and ${artStyle} art style; change only the gear listed.${motifText}`
+            : `First create a base portrait from this character prompt: "${placeholderCharacterPrompt}". Then equip that character with this gear. ${gearText} Keep the pose, face and ${artStyle} art style consistent.${motifText}`;
     }
 
     function renderCurrentBuild() {
@@ -1440,7 +1358,8 @@
             const gt = (s.gearType || 'Accent').trim() || 'Accent';
             if (gt === 'None') return null;
             const mat = (s.material || 'Leather').trim() || 'Leather';
-            const tierName = getTierName(getEffectiveTier(s, i));
+            // Same tier the prompt uses: the chosen one, capped at what this material has unlocked.
+            const tierName = getTierName(Math.min(tierToIndex(getEffectiveTier(s, i)), getMaxUnlockedTierIndexForMaterial(mat)));
             return `${mat} · ${tierName} ${gt}`;
         }).filter(Boolean);
         container.innerHTML = labels.length === 0
@@ -1667,6 +1586,162 @@
         return 'g' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
     }
 
+    // --- Evolution timeline ---
+
+    /** XP log oldest first (starting XP, then by date, then the order added), with the running total and level after each entry. */
+    function getTimelineEntries() {
+        const ordered = (state.xpLog || [])
+            .map((e, i) => ({ e, i }))
+            .sort((a, b) => ((b.e.kind === 'start') - (a.e.kind === 'start')) || a.e.date.localeCompare(b.e.date) || (a.i - b.i))
+            .map(x => x.e);
+        let running = state.passXp;
+        let prevLevel = null;
+        return ordered.map(e => {
+            running += e.xp;
+            const level = getLevelFromXp(running);
+            const node = { entry: e, total: running, level, material: getThemeForLevelTier(level, 0), levelUp: prevLevel != null && level > prevLevel, images: [] };
+            prevLevel = level;
+            return node;
+        });
+    }
+
+    function getGallerySrc(entry) {
+        const raw = entry.dataUrl || entry.imageUrl;
+        return raw ? resolveImageUrl(raw) : '';
+    }
+
+    function makeTimelineThumb(galleryEntry, label) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'bp-timeline-thumb';
+        btn.setAttribute('data-timeline-src', getGallerySrc(galleryEntry));
+        btn.setAttribute('aria-label', 'View full size' + (label ? ': ' + label : ''));
+        const img = document.createElement('img');
+        img.src = getGallerySrc(galleryEntry);
+        img.alt = label || 'Generated look';
+        img.loading = 'lazy';
+        btn.appendChild(img);
+        return btn;
+    }
+
+    function renderTimeline() {
+        const strip = document.getElementById('bp-timeline-strip');
+        const list = document.getElementById('bp-timeline');
+        const empty = document.getElementById('bp-timeline-empty');
+        if (!strip || !list) return;
+        const nodes = getTimelineEntries();
+        const byId = {};
+        nodes.forEach(n => { byId[n.entry.id] = n; });
+        const earlier = [];
+        const byTime = (a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+        [...(state.gallery || [])].sort(byTime).forEach(g => {
+            const node = g.xpLogId ? byId[g.xpLogId] : null;
+            if (node) node.images.push(g);
+            else earlier.push(g);
+        });
+
+        // At a glance: one look per point in time, oldest to newest.
+        strip.innerHTML = '';
+        const stripItems = [];
+        earlier.forEach(g => stripItems.push({ image: g, label: g.level ? 'Level ' + g.level : 'Earlier', sub: getGalleryCaption(g).split(' \u00b7 ')[0] }));
+        nodes.forEach(n => {
+            if (n.images.length) stripItems.push({ image: n.images[n.images.length - 1], label: 'Level ' + n.level + ' \u00b7 ' + n.material, sub: n.entry.name || formatLogDate(n.entry.date) });
+        });
+        stripItems.forEach(it => {
+            const fig = document.createElement('figure');
+            fig.className = 'bp-timeline-strip-item';
+            fig.appendChild(makeTimelineThumb(it.image, it.label));
+            const cap = document.createElement('figcaption');
+            const l1 = document.createElement('strong');
+            l1.textContent = it.label;
+            const l2 = document.createElement('span');
+            l2.textContent = it.sub || '';
+            cap.appendChild(l1);
+            cap.appendChild(l2);
+            fig.appendChild(cap);
+            strip.appendChild(fig);
+        });
+        strip.classList.toggle('is-hidden', stripItems.length === 0);
+
+        // Full timeline, oldest first.
+        list.innerHTML = '';
+        const addNode = (opts) => {
+            const li = document.createElement('li');
+            li.className = 'bp-timeline-node' + (opts.levelUp ? ' is-level-up' : '');
+            const marker = document.createElement('span');
+            marker.className = 'bp-timeline-marker';
+            marker.setAttribute('aria-hidden', 'true');
+            marker.textContent = opts.icon;
+            const body = document.createElement('div');
+            body.className = 'bp-timeline-body';
+            const head = document.createElement('div');
+            head.className = 'bp-timeline-head';
+            const title = document.createElement('strong');
+            title.textContent = opts.title;
+            head.appendChild(title);
+            if (opts.levelUp) {
+                const badge = document.createElement('span');
+                badge.className = 'bp-timeline-badge';
+                badge.textContent = 'Level up';
+                head.appendChild(badge);
+            }
+            body.appendChild(head);
+            if (opts.meta) {
+                const meta = document.createElement('div');
+                meta.className = 'bp-timeline-meta';
+                meta.textContent = opts.meta;
+                body.appendChild(meta);
+            }
+            if (opts.note) {
+                const note = document.createElement('div');
+                note.className = 'bp-timeline-note';
+                note.textContent = opts.note;
+                body.appendChild(note);
+            }
+            if (opts.images.length) {
+                const thumbs = document.createElement('div');
+                thumbs.className = 'bp-timeline-thumbs';
+                opts.images.forEach(g => thumbs.appendChild(makeTimelineThumb(g, opts.title)));
+                body.appendChild(thumbs);
+            } else if (opts.emptyText) {
+                const none = document.createElement('div');
+                none.className = 'bp-timeline-none';
+                none.textContent = opts.emptyText;
+                body.appendChild(none);
+            }
+            li.appendChild(marker);
+            li.appendChild(body);
+            list.appendChild(li);
+        };
+        if (earlier.length) {
+            addNode({ icon: '\ud83d\uddbc\ufe0f', title: 'Earlier looks', meta: 'Generated before the XP log, so not tied to an adventure.', images: earlier });
+        }
+        nodes.forEach(n => {
+            const e = n.entry;
+            const metaParts = [formatLogDate(e.date), e.kind === 'start' ? 'Starting XP ' + e.xp.toLocaleString() : '+' + e.xp.toLocaleString() + ' XP'];
+            if (e.name) metaParts.push(e.name);
+            addNode({
+                icon: getThemeEmoji(n.material),
+                title: 'Level ' + n.level + ' \u00b7 ' + n.material,
+                levelUp: n.levelUp,
+                meta: metaParts.join(' \u00b7 '),
+                note: e.note,
+                images: n.images,
+                emptyText: 'No look generated for this one.'
+            });
+        });
+        if (empty) empty.classList.toggle('is-hidden', nodes.length > 0 || earlier.length > 0);
+    }
+
+    function bindTimeline() {
+        const panel = document.getElementById('bp-tab-timeline');
+        if (!panel) return;
+        panel.addEventListener('click', (e) => {
+            const thumb = e.target.closest('[data-timeline-src]');
+            if (thumb && thumb.getAttribute('data-timeline-src')) openLightbox(thumb.getAttribute('data-timeline-src'));
+        });
+    }
+
     /** "Dec 7, 2026 · Level 6 · The Drowned Temple" — from the linked XP log entry when it still exists. */
     function getGalleryCaption(entry) {
         const logEntry = entry.xpLogId ? (state.xpLog || []).find(e => e.id === entry.xpLogId) : null;
@@ -1726,6 +1801,7 @@
             item.appendChild(actions);
             container.appendChild(item);
         });
+        renderTimeline();
     }
 
     function handleGalleryAction(action, entryId) {
@@ -2050,6 +2126,8 @@
         bindReset();
         bindLightbox();
         bindGalleryAdd();
+        bindTimeline();
+        bindUnlockReveal();
         renderGallery();
         updateGenerateButton();
         updateXpSectionCopy();
