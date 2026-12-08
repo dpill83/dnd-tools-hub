@@ -214,6 +214,10 @@
         catalog: { customGear: [] }
     };
 
+    // A clean character for applying saves over, so nothing from the current one
+    // (such as its reference portrait) leaks into an imported backup.
+    const DEFAULT_CHARACTER_JSON = JSON.stringify(state.character);
+
     function todayIso() {
         const d = new Date();
         return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -244,7 +248,7 @@
     /** Copy a parsed save (from localStorage or an imported backup) into state. Returns false if it isn't one. */
     function applySavedState(parsed) {
         if (!parsed || parsed.schemaVersion !== SCHEMA_VERSION) return false;
-        state.character = { ...state.character, ...parsed.character };
+        state.character = { ...JSON.parse(DEFAULT_CHARACTER_JSON), ...parsed.character };
         state.currentXp = Math.max(0, parseInt(parsed.currentXp, 10) || 0);
         state.passXp = Math.max(0, parseInt(parsed.passXp, 10) || 0);
         state.reseedCounter = parseInt(parsed.reseedCounter, 10) || 0;
@@ -997,6 +1001,7 @@
         // Tiers above the new total (after a delete or a smaller edit) are locked again.
         // Unlock rolls are seeded, so re-earning a tier brings back the same reward.
         state.subTiers = state.subTiers.filter(s => (s.xpThreshold || 0) <= xp);
+        reconcileLoadoutMaterials();
         ensureUnlocks();
         saveState();
         updateXpSectionCopy();
@@ -1006,6 +1011,19 @@
         renderLoadout();
         renderGallery();
         updateGenerateButton();
+    }
+
+    /**
+     * Swap any slot material above the current level for the highest one still unlocked,
+     * matching what the Loadout shows, so a re-locked material can't stay in the prompt.
+     */
+    function reconcileLoadoutMaterials() {
+        const allowed = getLoadoutMaterials();
+        const fallback = allowed[allowed.length - 1] || 'Cotton';
+        (state.look?.slots || []).forEach(slot => {
+            const mat = (slot.material || 'Leather').trim() || 'Leather';
+            if (!allowed.includes(mat)) slot.material = fallback;
+        });
     }
 
     function resetXpForm() {
@@ -2013,6 +2031,8 @@
         loadState();
         state.character.gearPool = state.character.gearPool || [];
         ensureUnlocks({ silent: true });
+        reconcileLoadoutMaterials();
+        saveState();
         renderDashboardHero();
         renderCharacterCard();
         bindHeroPortrait();
