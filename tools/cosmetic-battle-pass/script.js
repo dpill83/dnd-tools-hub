@@ -2073,13 +2073,14 @@
 
     /**
      * What to compare. key "node:<xpLogId>" compares that adventure's featured look with the one before;
-     * key "img:<galleryId>" compares that exact look with the featured look of the adventure before its own.
+     * key "img:<galleryId>" compares that exact look with the featured look of the adventure before its own;
+     * key "g:<galleryId>" is a look from before the XP log (or whose entry was deleted), compared with the look before it.
      */
     function getComparePair(key) {
         const groups = getLookGroups();
         let idx = -1;
         let after = null;
-        if (key.startsWith('node:')) {
+        if (key.startsWith('node:') || key.startsWith('g:')) {
             idx = groups.findIndex(gr => gr.key === key);
             if (idx >= 0) after = getFeaturedImage(groups[idx].images);
         } else if (key.startsWith('img:')) {
