@@ -430,77 +430,189 @@
     }
 
     // --- UI ---
-    function renderDashboardHero() {
-        const xp = state.currentXp + state.passXp;
+
+    /** Accent colour for each material: the level title, progress bar and sidebar use it. */
+    const MATERIAL_COLORS = {
+        Cotton: '#E3D5BE', Wool: '#C9B28F', Lace: '#E4BFD2', Leather: '#B9814F', Silk: '#B99BDB',
+        Wood: '#B0814F', Pottery: '#D07A4E', Tin: '#AEB6BD', Bronze: '#CD8C4C', Iron: '#97A0A8',
+        Steel: '#9DB6CB', Porcelain: '#D5E2EC', Crystal: '#8FDCEB', Silver: '#C3CAD4', Pearl: '#E6DACB',
+        Coral: '#F2907E', Ruby: '#E8566E', Sapphire: '#6A95EA', Gold: '#E5BC5C', Diamond: '#B9ECFB'
+    };
+
+    const TIER_MEANINGS = [
+        'minimal trim and starter detail',
+        'a clearer upgrade with more visible trim and texture',
+        'layered embellishment and emblem work',
+        'a fully realized matched set in its most elaborate form'
+    ];
+
+    function getMaterialColor(material) {
+        return MATERIAL_COLORS[material] || '#E5BC5C';
+    }
+
+    /** Where this level's bar starts and ends. Level 20 has no span, so the bar is simply full. */
+    function getLevelSpan(level) {
+        const thresholds = getSubTierThresholds(level);
+        const start = thresholds[0] ? thresholds[0].xp : 0;
+        const end = level >= 20 ? 355000 : window.BattlePassData.XP_TABLE[level];
+        return { start, end, range: end - start, thresholds };
+    }
+
+    function getLevelPct(xp, span) {
+        if (span.range <= 0) return 100;
+        return Math.max(0, Math.min(100, ((xp - span.start) / span.range) * 100));
+    }
+
+    /**
+     * The next intensity or material to earn: the next quarter of this level, or else the next level's
+     * material. Null once everything is earned.
+     */
+    function getNextUnlock(xp) {
         const level = getLevelFromXp(xp);
+        const own = getSubTierThresholds(level).find(t => xp < t.xp);
+        if (own) return { level, tier: own.tier, xp: own.xp, need: own.xp - xp };
+        if (level < 20) {
+            const at = window.BattlePassData.XP_TABLE[level];
+            return { level: level + 1, tier: 0, xp: at, need: at - xp };
+        }
+        return null;
+    }
+
+    function describeNextUnlock(next) {
+        const material = getThemeForLevelTier(next.level, 0);
+        if (next.tier === 0) return 'Level ' + next.level + ' and a new material: ' + material + '.';
+        if (next.tier > 3) return 'The final Diamond reward.';
+        return getTierName(next.tier) + ' ' + material + ': gear in ' + material + ' can show ' + TIER_MEANINGS[next.tier] + '.';
+    }
+
+    function renderDashboardHero() {
+        const xp = getTotalXp();
+        const level = getLevelFromXp(xp);
+        const material = getThemeForLevelTier(level, 0);
         const hero = document.getElementById('bp-dashboard-hero');
-        const levelEl = document.getElementById('bp-hero-level');
-        const themeEl = document.getElementById('bp-hero-theme');
-        const fillEl = document.getElementById('bp-progress-fill');
-        const ringEl = document.getElementById('bp-ring-fill');
-        const nextEl = document.getElementById('bp-next-unlock-text');
-
+        if (!hero) return;
         hero.setAttribute('data-level', Math.min(level, 20));
-        levelEl.textContent = level;
-        themeEl.textContent = getThemeForLevelTier(level, 0);
+        document.querySelector('.battle-pass-app')?.style.setProperty('--bp-mat', getMaterialColor(material));
+        const setText = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+        setText('bp-hero-level', level);
+        setText('bp-hero-theme', material);
+        setText('bp-hero-kicker', 'Level ' + level + ' material');
+        setText('bp-hero-xp', xp.toLocaleString());
+        setText('bp-hero-xp-next', level < 20
+            ? (window.BattlePassData.XP_TABLE[level] - xp).toLocaleString() + ' to Level ' + (level + 1) + ' \u00b7 ' + window.BattlePassData.XP_TABLE[level].toLocaleString()
+            : 'Top level reached');
 
-        const thresholds = window.BattlePassData.getSubTierThresholds(level);
-        const startXp = thresholds[0] ? thresholds[0].xp : 0;
-        const endXp = level === 20 ? 355000 : window.BattlePassData.XP_TABLE[level];
-        const range = endXp - startXp;
-        const pct = range ? Math.min(100, ((xp - startXp) / range) * 100) : 0;
-        fillEl.style.width = pct + '%';
+        const span = getLevelSpan(level);
+        const fillEl = document.getElementById('bp-progress-fill');
+        if (fillEl) fillEl.style.width = getLevelPct(xp, span) + '%';
 
         const markersEl = document.getElementById('bp-progress-tier-markers');
         if (markersEl) {
             markersEl.innerHTML = '';
-            for (let i = 1; i < thresholds.length; i++) {
-                const t = thresholds[i];
-                const leftPct = range ? ((t.xp - startXp) / range) * 100 : 0;
+            span.thresholds.slice(1, 4).forEach(t => {
                 const div = document.createElement('div');
                 div.className = 'bp-progress-tier-marker';
-                div.style.left = leftPct + '%';
-                div.setAttribute('data-tier', 'T' + t.tier);
-                div.setAttribute('title', 'Tier ' + t.tier);
+                div.style.left = (span.range ? ((t.xp - span.start) / span.range) * 100 : 0) + '%';
                 markersEl.appendChild(div);
-            }
+            });
         }
 
-        const unlocked = getAllUnlockedSubTiers(xp);
-        const next = unlocked._nextUnlock;
-        if (next) {
-            const circumference = 2 * Math.PI * 16;
-            const prevThreshold = next.tier === 0 ? startXp : (thresholds[next.tier - 1] ? thresholds[next.tier - 1].xp : startXp);
-            const range = next.xp - prevThreshold;
-            const ringPct = range <= 0 ? 0 : Math.min(1, (xp - prevThreshold) / range);
-            ringEl.style.strokeDasharray = circumference;
-            ringEl.style.strokeDashoffset = circumference * (1 - ringPct);
-            nextEl.textContent = `Next unlock in ${next.need} XP (Level ${next.level} Tier ${next.tier})`;
-        } else {
-            ringEl.style.strokeDashoffset = '0';
-            nextEl.textContent = 'Max tier reached!';
+        const next = getNextUnlock(xp);
+        const stepsEl = document.getElementById('bp-tier-steps');
+        if (stepsEl) {
+            stepsEl.innerHTML = '';
+            span.thresholds.slice(0, 4).forEach(t => {
+                const earned = xp >= t.xp;
+                const isNext = !!next && next.level === level && next.tier === t.tier;
+                const li = document.createElement('li');
+                li.className = 'bp-tier-step' + (earned ? ' is-earned' : isNext ? ' is-next' : ' is-locked');
+                const name = document.createElement('span');
+                name.className = 'bp-tier-step-name';
+                name.innerHTML = earned
+                    ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>'
+                    : isNext
+                        ? '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>'
+                        : '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+                name.appendChild(document.createTextNode(getTierName(t.tier)));
+                const meta = document.createElement('span');
+                meta.className = 'bp-tier-step-meta';
+                meta.textContent = t.xp.toLocaleString() + (isNext ? ' \u00b7 next' : earned ? '' : ' \u00b7 locked');
+                li.appendChild(name);
+                li.appendChild(meta);
+                li.setAttribute('aria-label', getTierName(t.tier) + ' at ' + t.xp.toLocaleString() + ' XP, ' + (earned ? 'earned' : isNext ? 'next' : 'locked'));
+                stepsEl.appendChild(li);
+            });
         }
+
+        setText('bp-next-unlock-kicker', next ? 'Next unlock \u00b7 ' + next.need.toLocaleString() + ' XP' : 'All unlocked');
+        setText('bp-next-unlock-text', next ? describeNextUnlock(next) : 'Every material and intensity is yours.');
+        updateXpPreview();
         renderHeroPortrait();
-        renderAtAGlance();
+        renderSidebar();
     }
 
-    function renderAtAGlance() {
-        const el = document.getElementById('bp-at-a-glance');
-        if (!el) return;
-        const xp = state.currentXp + state.passXp;
-        const level = getLevelFromXp(xp);
-        const themeName = getThemeForLevelTier(level, 0);
-        const unlocked = getAllUnlockedSubTiers(xp);
-        const next = unlocked._nextUnlock;
-        const nextText = next ? `${next.need} XP to L${next.level}T${next.tier}` : 'Max tier';
-        el.innerHTML = '<span>XP: ' + xp.toLocaleString() + '</span><span>Level: ' + level + '</span><span>Tier: ' + themeName + '</span><span>Next: ' + nextText + '</span><span>' + (state.character.name || state.character.class || '—') + '</span>';
+    /** Character summary at the top of the sidebar. */
+    function renderSidebar() {
+        const level = getLevelFromXp(getTotalXp());
+        const cls = ((state.character && state.character.class) || '').trim();
+        const meta = document.getElementById('bp-side-meta');
+        if (meta) meta.textContent = state.currentXp > 0 ? [cls, 'Level ' + level].filter(Boolean).join(' \u00b7 ') : (cls || 'No XP yet');
+        const nameEl = document.getElementById('bp-char-card-name');
+        if (nameEl) nameEl.textContent = ((state.character && state.character.name) || '').trim() || 'Your character';
+    }
+
+    /** While XP is being typed, show on the bar and in words what adding it would do. */
+    function updateXpPreview() {
+        const amountEl = document.getElementById('bp-xp-amount');
+        const previewEl = document.getElementById('bp-xp-preview');
+        const ghostEl = document.getElementById('bp-progress-ghost');
+        if (!amountEl || !previewEl) return;
+        const raw = amountEl.value.trim();
+        const typed = /^\d+$/.test(raw) ? parseInt(raw, 10) : 0;
+        const editing = editingXpLogId ? state.xpLog.find(e => e.id === editingXpLogId) : null;
+        const now = getTotalXp();
+        const delta = editing ? typed - editing.xp : typed;
+        const after = Math.max(0, now + delta);
+        const hideGhost = () => { if (ghostEl) ghostEl.style.width = '0'; };
+        previewEl.classList.remove('is-gain');
+        if (!typed || state.xpLog.length === 0 || delta === 0) {
+            hideGhost();
+            previewEl.textContent = state.xpLog.length === 0 || editing ? '' : 'Type the XP to see what it unlocks.';
+            return;
+        }
+        const level = getLevelFromXp(now);
+        const span = getLevelSpan(level);
+        if (ghostEl) {
+            const from = getLevelPct(now, span);
+            const to = getLevelPct(after, span);
+            ghostEl.style.left = Math.min(from, to) + '%';
+            ghostEl.style.width = Math.abs(to - from) + '%';
+        }
+        if (delta < 0) {
+            previewEl.textContent = 'Total becomes ' + after.toLocaleString() + ' XP.';
+            return;
+        }
+        const unlocked = diffUnlocks(getUnlockSnapshot(now), getUnlockSnapshot(after));
+        const levelAfter = getLevelFromXp(after);
+        if (unlocked.length) {
+            previewEl.classList.add('is-gain');
+            const names = unlocked.slice(0, 3).map(u => {
+                if (u.isNew) return u.material;
+                const tiers = [];
+                for (let t = u.from + 1; t <= u.to; t++) tiers.push(getTierName(t));
+                return tiers.join(' + ') + ' ' + u.material;
+            });
+            previewEl.textContent = (levelAfter > level ? 'Level ' + levelAfter + '! ' : '') + 'Unlocks ' + names.join(', ') + (unlocked.length > 3 ? ' and more' : '') + '.';
+            return;
+        }
+        const next = getNextUnlock(after);
+        previewEl.textContent = next
+            ? next.need.toLocaleString() + ' XP left to ' + (next.tier === 0 ? getThemeForLevelTier(next.level, 0) : getTierName(next.tier) + ' ' + getThemeForLevelTier(next.level, 0)) + ' after this.'
+            : 'Total becomes ' + after.toLocaleString() + ' XP.';
     }
 
     function renderCharacterCard() {
-        const nameEl = document.getElementById('bp-char-card-name');
-        const classEl = document.getElementById('bp-char-card-class');
-        if (nameEl) nameEl.textContent = (state.character.name || '').trim() || '—';
-        if (classEl) classEl.textContent = (state.character.class || '').trim() || '—';
+        renderSidebar();
         renderHeroPortrait();
         renderGeneratePreview();
     }
@@ -545,6 +657,13 @@
                 imgEl.classList.remove('bp-hero-portrait-visible');
                 placeholderEl.classList.remove('is-hidden');
             }
+        }
+        const sideImg = document.getElementById('bp-side-portrait');
+        const sideEmpty = document.getElementById('bp-side-portrait-empty');
+        if (sideImg && sideEmpty) {
+            if (src) sideImg.src = src; else sideImg.removeAttribute('src');
+            sideImg.classList.toggle('is-hidden', !src);
+            sideEmpty.classList.toggle('is-hidden', !!src);
         }
     }
 
@@ -593,7 +712,6 @@
         const isOverridden = !!state.look?.slotTierOverride?.[index];
         const displayTier = isOverridden ? (slot.tier || 'T0') : (state.look?.globalTier ?? 'T0');
         const effectiveTier = getEffectiveTier(slot, index);
-        const tierName = getTierName(effectiveTier);
         const gearTypes = getGearTypesForLoadout();
         const gearOptions = gearTypes.map(g => {
             const disabled = used.has(g) && g !== 'Accent' && g !== 'None' ? ' disabled' : '';
@@ -605,39 +723,31 @@
             return `<button type="button" class="bp-mat-dropdown-option bp-mat-${m.toLowerCase()}${selected}" role="option" data-action="set-material" data-slot="${index}" data-value="${m}" aria-selected="${mat === m}">${getMaterialIconSvg(m)}<span>${m}</span></button>`;
         }).join('');
         const maxUnlockedTier = getMaxUnlockedTierIndexForMaterial(mat);
-        const tierSegmented = LOADOUT_TIERS.map(t => {
+        // What the prompt will use: the chosen tier, capped at what this material has unlocked.
+        const usedTierName = getTierName(Math.min(tierToIndex(effectiveTier), maxUnlockedTier));
+        const tierButtons = LOADOUT_TIERS.map(t => {
             const tierIdx = tierToIndex(t);
             const locked = tierIdx > maxUnlockedTier;
-            const active = displayTier === t ? ' bp-segmented-option-active' : '';
-            const disabled = locked ? ' disabled' : '';
-            const titleAttr = locked ? 'Unlock with more XP' : getTierName(t);
-            return `<button type="button" class="bp-segmented-option bp-tier-${t.toLowerCase()}${active}${locked ? ' bp-tier-step-locked' : ''}" data-action="set-tier" data-slot="${index}" data-value="${t}" aria-pressed="${displayTier === t}"${disabled} title="${titleAttr}">${getTierIconSvg(tierIdx)}</button>`;
+            const active = displayTier === t;
+            return `<button type="button" class="bp-intensity-option${active ? ' is-active' : ''}${locked ? ' is-locked' : ''}" data-action="set-tier" data-slot="${index}" data-value="${t}" aria-pressed="${active}"${locked ? ' disabled' : ''} title="${locked ? 'Unlock with more XP' : getTierName(t)}">${getTierName(t)}</button>`;
         }).join('');
-        const slotOverrideClass = isOverridden ? ' bp-loadout-slot-overridden' : '';
-        const tierControlHtml = `<div class="bp-tier-control-wrap" role="group" aria-label="Tier" id="bp-tier-control-${index}">
-                <div class="bp-segmented bp-tier-segmented">${tierSegmented}</div>
-                ${isOverridden ? `<button type="button" class="bp-reset-to-global" data-action="reset-tier-to-global" data-slot="${index}" title="Reset to global tier" aria-label="Reset to global tier">&#8635;</button>` : ''}
-              </div>`;
+        const summary = gt === 'None' ? 'Empty slot' : `${usedTierName} ${mat} ${gt}`;
         return `
-            <div class="bp-loadout-slot bp-gear-card card${slotOverrideClass}" data-slot-index="${index}">
-                <div class="bp-gear-card-header">
-                    <span class="bp-gear-icon-wrap">${getGearIconSvg(gt)}</span>
-                    <div class="bp-gear-header-middle">
-                        <span class="bp-slot-label">Slot ${index + 1}</span>
-                        <span class="bp-slot-tier-label">Tier: ${tierName}</span>
-                        <select class="bp-gear-select" data-action="set-gear" data-slot="${index}" data-field="gearType" aria-label="Gear type">${gearOptions}</select>
-                    </div>
-                    <div class="bp-gear-header-chips">
-                        <span class="bp-summary-chip bp-mat-chip bp-mat-${mat.toLowerCase()}">${mat}</span>
-                        <span class="bp-summary-chip bp-tier-chip bp-tier-${effectiveTier.toLowerCase()}">${tierName}</span>
-                    </div>
+            <section class="bp-loadout-slot bp-card" data-slot-index="${index}" aria-label="Slot ${index + 1}">
+                <div class="bp-slot-head">
+                    <span class="bp-slot-num" aria-hidden="true">${index + 1}</span>
+                    <span class="bp-slot-summary">${summary}</span>
                 </div>
-                <div class="bp-gear-card-body">
-                    <div class="bp-slot-control-row bp-slot-material-row">
+                <div class="bp-slot-fields">
+                    <label class="bp-slot-field">
+                        <span class="bp-slot-control-label">Gear</span>
+                        <select class="bp-gear-select" data-action="set-gear" data-slot="${index}" data-field="gearType" aria-label="Slot ${index + 1} gear">${gearOptions}</select>
+                    </label>
+                    <div class="bp-slot-field">
                         <span class="bp-slot-control-label">Material</span>
                         <div class="bp-mat-dropdown" data-slot="${index}">
                             <div class="bp-mat-dropdown-wrap">
-                                <button type="button" class="bp-mat-dropdown-trigger bp-mat-${mat.toLowerCase()}" aria-expanded="false" aria-haspopup="listbox" aria-label="Material" title="${mat}">
+                                <button type="button" class="bp-mat-dropdown-trigger bp-mat-${mat.toLowerCase()}" aria-expanded="false" aria-haspopup="listbox" aria-label="Slot ${index + 1} material: ${mat}" title="${mat}">
                                     <span class="bp-mat-dropdown-trigger-icon">${getMaterialIconSvg(mat)}</span>
                                     <span class="bp-mat-dropdown-trigger-label">${mat}</span>
                                     <span class="bp-mat-dropdown-chevron" aria-hidden="true">&#9662;</span>
@@ -647,11 +757,13 @@
                                 </div>
                             </div>
                         </div>
-                        ${!isOverridden ? `<button type="button" class="bp-customize-tier" data-action="customize-tier" data-slot="${index}" title="Customize tier for this slot" aria-label="Customize tier for this slot">&#9998;</button>` : ''}
                     </div>
-                    ${tierControlHtml}
                 </div>
-            </div>
+                <div class="bp-slot-intensity">
+                    <span class="bp-slot-control-label" id="bp-intensity-label-${index}">Intensity</span>
+                    <div class="bp-intensity" role="group" aria-labelledby="bp-intensity-label-${index}">${tierButtons}</div>
+                </div>
+            </section>
         `;
     }
 
@@ -683,18 +795,18 @@
 
     function isTabLocked(tabId) {
         if (state.currentXp === 0) {
-            return ['character', 'catalog', 'dashboard', 'generate', 'timeline'].includes(tabId);
+            return ['character', 'catalog', 'dashboard', 'gallery', 'timeline'].includes(tabId);
         }
         const charOk = isCharacterSatisfied();
         const gearOk = isGearSatisfied();
         if (tabId === 'character') return false;
         if (tabId === 'catalog') return !charOk;
-        if (tabId === 'dashboard' || tabId === 'generate' || tabId === 'timeline') return !charOk || !gearOk;
+        if (tabId === 'dashboard' || tabId === 'gallery' || tabId === 'timeline') return !charOk || !gearOk;
         return false;
     }
 
     function updateTabsForXp() {
-        const tabOrder = ['xp', 'character', 'catalog', 'dashboard', 'generate', 'timeline', 'settings'];
+        const tabOrder = ['xp', 'timeline', 'dashboard', 'gallery', 'character', 'catalog', 'settings'];
         let activeTabId = null;
         document.querySelectorAll('.bp-tab').forEach(tab => {
             const tabId = tab.getAttribute('data-tab');
@@ -709,7 +821,7 @@
             if (tab.classList.contains('active')) activeTabId = tabId;
         });
         const flowBtn = document.getElementById('bp-flow-open');
-        if (flowBtn) flowBtn.classList.toggle('is-hidden', isTabLocked('generate') || !(state.xpLog || []).length);
+        if (flowBtn) flowBtn.classList.toggle('is-hidden', isTabLocked('dashboard') || !(state.xpLog || []).length);
         if (activeTabId && isTabLocked(activeTabId)) {
             const firstUnlocked = tabOrder.find(id => !isTabLocked(id));
             const tab = document.querySelector('.bp-tab[data-tab="' + firstUnlocked + '"]');
@@ -761,12 +873,12 @@
             submit.textContent = 'Save changes';
         } else if (state.xpLog.length === 0) {
             heading.textContent = 'Enter starting XP';
-            help.textContent = 'Enter the character\'s XP so far to unlock the other tabs. After that, add the XP from each adventure here.';
+            help.textContent = 'Enter the character\'s XP so far to unlock the other sections. After that, add the XP from each adventure here.';
             label.textContent = 'Starting XP';
             submit.textContent = 'Set starting XP';
         } else {
-            heading.textContent = 'Log XP';
-            help.textContent = 'After each adventure, add the XP gained. Edit or delete an entry to fix a mistake.';
+            heading.textContent = 'Log an adventure';
+            help.textContent = 'Add the XP from the session. You can edit or delete any entry later.';
             label.textContent = 'XP gained';
             submit.textContent = 'Add XP';
         }
@@ -810,11 +922,17 @@
             }
             const actions = document.createElement('div');
             actions.className = 'bp-xp-log-actions';
-            for (const [action, text] of [['edit', 'Edit'], ['delete', 'Delete']]) {
+            const icons = {
+                edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg>',
+                delete: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>'
+            };
+            for (const [action, text] of [['edit', 'Edit entry'], ['delete', 'Delete entry']]) {
                 const b = document.createElement('button');
                 b.type = 'button';
-                b.className = 'btn-secondary';
-                b.textContent = text;
+                b.className = 'bp-icon-btn bp-icon-btn-sm';
+                b.innerHTML = icons[action];
+                b.setAttribute('aria-label', text);
+                b.title = text;
                 b.setAttribute('data-xp-action', action);
                 b.setAttribute('data-xp-id', e.id);
                 actions.appendChild(b);
@@ -986,7 +1104,7 @@
                 renderLoadout();
                 renderGeneratePreview();
                 closeUnlockReveal();
-                showXpMessage(mat + ' equipped on all slots. Open Generate & Gallery to see the new look.', false);
+                showXpMessage(mat + ' equipped on all slots. Open Loadout & generate to see the new look.', false);
             }
         });
         document.addEventListener('keydown', (e) => {
@@ -1048,6 +1166,7 @@
         const list = document.getElementById('bp-xp-log');
         if (!form || !amountEl || !dateEl) return;
         resetXpForm();
+        amountEl.addEventListener('input', updateXpPreview);
 
         form.addEventListener('submit', (ev) => {
             ev.preventDefault();
@@ -1068,6 +1187,7 @@
             const editingId = editingXpLogId;
             resetXpForm();
             const { message, unlocked } = logXpEntry({ xp, date, name, note, editingId });
+            updateXpPreview();
             showXpMessage(message, false);
             if (unlocked.length) openUnlockReveal(unlocked);
         });
@@ -1078,6 +1198,7 @@
                 showXpMessage('');
                 updateXpSectionCopy();
                 renderXpLog();
+                updateXpPreview();
             });
         }
 
@@ -1097,6 +1218,7 @@
                     showXpMessage('');
                     updateXpSectionCopy();
                     renderXpLog();
+                    updateXpPreview();
                     amountEl.focus();
                     return;
                 }
@@ -1122,15 +1244,19 @@
         document.querySelectorAll('.bp-tab-content').forEach(c => c.classList.remove('active'));
         tab.classList.add('active');
         panel.classList.add('active');
+        // On narrow screens the sections are a scrolling row; keep the chosen one in view.
         tab.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+        const main = document.querySelector('.bp-main');
+        if (main && main.getBoundingClientRect().top < 0) main.scrollIntoView({ block: 'start' });
         if (tabId === 'dashboard') {
             ensureUnlocks();
             renderDashboardHero();
             renderLoadout();
             updateGenerateButton();
+            renderGeneratePreview();
         }
         if (tabId === 'catalog') renderCatalog();
-        if (tabId === 'generate') renderGeneratePreview();
+        if (tabId === 'gallery') renderGallery();
         if (tabId === 'timeline') renderTimeline();
     }
 
@@ -1148,10 +1274,10 @@
         const app = document.querySelector('.battle-pass-app');
         if (!app) return;
         app.addEventListener('click', (e) => {
-            const btn = e.target.closest('.bp-tab-nav-prev, .bp-tab-nav-next');
+            const btn = e.target.closest('[data-tab-nav]');
             if (!btn) return;
             const target = btn.getAttribute('data-tab-nav');
-            if (target) switchToTab(target);
+            if (target && !isTabLocked(target)) switchToTab(target);
         });
     }
 
@@ -1387,7 +1513,7 @@
             const mat = (s.material || 'Leather').trim() || 'Leather';
             // Same tier the prompt uses: the chosen one, capped at what this material has unlocked.
             const tierName = getTierName(Math.min(tierToIndex(getEffectiveTier(s, i)), getMaxUnlockedTierIndexForMaterial(mat)));
-            return `${mat} · ${tierName} ${gt}`;
+            return `${tierName} ${mat} ${gt}`;
         }).filter(Boolean);
         container.innerHTML = labels.length === 0
             ? '<span class="bp-build-chip bp-build-empty">All slots None</span>'
@@ -1658,7 +1784,7 @@
 
     function openFlow() {
         const el = document.getElementById('bp-flow');
-        if (!el || isTabLocked('generate')) return;
+        if (!el || isTabLocked('dashboard')) return;
         flowState.entryId = '';
         flowState.images = [];
         flowState.originalMaterials = null;
@@ -2170,71 +2296,132 @@
         return parts.join(' · ');
     }
 
+    function makeGalleryButton(action, id, label, html, extraClass) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = extraClass || 'bp-icon-btn bp-icon-btn-sm';
+        b.setAttribute('data-action', action);
+        b.setAttribute('data-gallery-id', id);
+        if (html) {
+            b.innerHTML = html;
+            b.setAttribute('aria-label', label);
+            b.title = label;
+        } else {
+            b.textContent = label;
+        }
+        return b;
+    }
+
+    /** One look in the gallery: the image, then star, set portrait, download and delete. */
+    function makeGalleryItem(entry, siblings) {
+        const id = entry.id;
+        const item = document.createElement('figure');
+        item.className = 'bp-gallery-item';
+        item.setAttribute('data-gallery-id', id);
+        const src = getGallerySrc(entry);
+        if (src) {
+            const img = document.createElement('img');
+            img.src = src;
+            img.loading = 'lazy';
+            img.alt = getGalleryCaption(entry) || 'Generated look';
+            item.appendChild(img);
+        } else {
+            item.appendChild(document.createElement('div'));
+        }
+        const actions = document.createElement('figcaption');
+        actions.className = 'bp-gallery-item-actions';
+        if (canFeature(entry) && siblings.length > 1) {
+            const isFeatured = getFeaturedImage(siblings) === entry;
+            const label = entry.featured ? 'Featured look for this adventure (click to unstar)'
+                : isFeatured ? 'Shown on the timeline because it is the newest for this adventure. Click to keep it featured.'
+                : 'Make this the featured look for its adventure on the timeline';
+            const star = makeGalleryButton('feature', id, label, isFeatured ? '\u2605' : '\u2606', 'bp-icon-btn bp-icon-btn-sm bp-gallery-star' + (isFeatured ? ' is-featured' : ''));
+            star.setAttribute('aria-pressed', entry.featured ? 'true' : 'false');
+            actions.appendChild(star);
+        }
+        actions.appendChild(makeGalleryButton('set-portrait', id, 'Set portrait', null, 'btn-secondary bp-gallery-portrait-btn'));
+        actions.appendChild(makeGalleryButton('download', id, 'Download',
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>'));
+        actions.appendChild(makeGalleryButton('delete', id, 'Delete',
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>'));
+        item.appendChild(actions);
+        return item;
+    }
+
+    /** The gallery, one group per adventure (newest first), with a compare button where there is a look before it. */
     function renderGallery() {
         const container = document.getElementById('bp-gallery');
         if (!container) return;
+        (state.gallery || []).forEach(entry => { if (!entry.id) entry.id = galleryEntryId(); });
         container.innerHTML = '';
-        [...(state.gallery || [])].reverse().forEach((entry) => {
-            const id = entry.id || galleryEntryId();
-            if (!entry.id) entry.id = id;
-            const item = document.createElement('div');
-            item.className = 'bp-gallery-item';
-            item.setAttribute('data-gallery-id', id);
-            const rawSrc = entry.dataUrl || entry.imageUrl;
-            const src = rawSrc ? resolveImageUrl(rawSrc) : '';
-            const img = src ? document.createElement('img') : null;
-            if (img) {
-                img.src = src;
-                img.alt = entry.caption || entry.promptUsed?.slice(0, 40) || 'Gallery image';
+        const groups = getLookGroups();
+        const nodesById = {};
+        getTimelineEntries().forEach(n => { nodesById[n.entry.id] = n; });
+        groups.slice().reverse().forEach(group => {
+            const section = document.createElement('section');
+            section.className = 'bp-gallery-group';
+            const head = document.createElement('div');
+            head.className = 'bp-gallery-group-head';
+            const titleWrap = document.createElement('div');
+            titleWrap.className = 'bp-gallery-group-title';
+            const h = document.createElement('h2');
+            const meta = document.createElement('span');
+            meta.className = 'bp-gallery-group-meta';
+            const count = group.images.length + (group.images.length === 1 ? ' look' : ' looks');
+            if (group.key.startsWith('node:')) {
+                const node = nodesById[group.key.slice(5)];
+                h.textContent = node.entry.name || formatLogDate(node.entry.date);
+                meta.textContent = [node.entry.name ? formatLogDate(node.entry.date) : '', 'Level ' + node.level + ' \u00b7 ' + node.material, count].filter(Boolean).join(' \u00b7 ');
+            } else {
+                h.textContent = group.label;
+                meta.textContent = 'Before the XP log';
             }
-            const caption = document.createElement('div');
-            caption.className = 'bp-gallery-caption';
-            caption.textContent = getGalleryCaption(entry);
-            const actions = document.createElement('div');
-            actions.className = 'bp-gallery-item-actions';
-            const dl = document.createElement('button');
-            dl.type = 'button';
-            dl.className = 'btn-secondary';
-            dl.textContent = 'Download';
-            dl.setAttribute('data-action', 'download');
-            dl.setAttribute('data-gallery-id', id);
-            const setPortrait = document.createElement('button');
-            setPortrait.type = 'button';
-            setPortrait.className = 'btn-secondary';
-            setPortrait.textContent = 'Set portrait';
-            setPortrait.setAttribute('data-action', 'set-portrait');
-            setPortrait.setAttribute('data-gallery-id', id);
-            const del = document.createElement('button');
-            del.type = 'button';
-            del.className = 'btn-secondary';
-            del.textContent = 'Delete';
-            del.setAttribute('data-action', 'delete');
-            del.setAttribute('data-gallery-id', id);
-            if (canFeature(entry)) {
-                const siblings = state.gallery.filter(g => g.xpLogId === entry.xpLogId);
-                const isFeatured = getFeaturedImage(siblings) === entry;
-                const star = document.createElement('button');
-                star.type = 'button';
-                star.className = 'btn-secondary bp-gallery-star' + (isFeatured ? ' is-featured' : '');
-                star.textContent = isFeatured ? '★ Featured' : '☆ Feature';
-                star.title = entry.featured ? 'Featured look for this adventure (click to unstar)'
-                    : isFeatured ? 'Shown on the timeline because it is the newest for this adventure. Click to keep it featured.'
-                    : 'Make this the featured look for its adventure on the timeline';
-                star.setAttribute('aria-pressed', entry.featured ? 'true' : 'false');
-                star.setAttribute('data-action', 'feature');
-                star.setAttribute('data-gallery-id', id);
-                actions.appendChild(star);
+            titleWrap.appendChild(h);
+            titleWrap.appendChild(meta);
+            head.appendChild(titleWrap);
+            if (getComparePair(group.key)) {
+                const cmp = document.createElement('button');
+                cmp.type = 'button';
+                cmp.className = 'btn-secondary';
+                cmp.textContent = 'Compare with the look before';
+                cmp.setAttribute('data-gallery-compare', group.key);
+                head.appendChild(cmp);
             }
-            actions.appendChild(dl);
-            actions.appendChild(setPortrait);
-            actions.appendChild(del);
-            item.appendChild(img || document.createElement('div'));
-            if (caption.textContent) item.appendChild(caption);
-            item.appendChild(actions);
-            container.appendChild(item);
+            section.appendChild(head);
+            const grid = document.createElement('div');
+            grid.className = 'bp-gallery-grid';
+            group.images.slice().reverse().forEach(entry => grid.appendChild(makeGalleryItem(entry, group.images)));
+            section.appendChild(grid);
+            container.appendChild(section);
         });
+        const total = (state.gallery || []).length;
+        const sub = document.getElementById('bp-gallery-sub');
+        if (sub) sub.textContent = total
+            ? total + (total === 1 ? ' look' : ' looks') + ', newest first. Nothing is removed unless you delete it.'
+            : 'Every generated look is saved here. Nothing is removed unless you delete it.';
+        const empty = document.getElementById('bp-gallery-empty');
+        if (empty) empty.classList.toggle('is-hidden', total > 0);
+        const link = document.getElementById('bp-gen-gallery-link');
+        if (link) link.textContent = total ? 'See all ' + total + (total === 1 ? ' look' : ' looks') + ' in the gallery' : 'Open the gallery';
+        renderLatestLook();
         renderTimeline();
         updateResultCompareButton();
+    }
+
+    /** The newest look, shown beside the current build so the next one can be judged against it. */
+    function renderLatestLook() {
+        const img = document.getElementById('bp-gen-latest-img');
+        if (!img) return;
+        const groups = getLookGroups();
+        const latest = groups.length ? getFeaturedImage(groups[groups.length - 1].images) : null;
+        const src = latest ? getGallerySrc(latest) : '';
+        if (src) {
+            img.src = src;
+            img.alt = 'Latest look: ' + (getGalleryCaption(latest) || 'generated look');
+        } else {
+            img.removeAttribute('src');
+        }
+        img.classList.toggle('is-hidden', !src);
     }
 
     function handleGalleryAction(action, entryId) {
@@ -2317,6 +2504,11 @@
                     handleGalleryAction(btn.getAttribute('data-action'), btn.getAttribute('data-gallery-id'));
                     return;
                 }
+                const cmp = e.target.closest('button[data-gallery-compare]');
+                if (cmp) {
+                    openComparePair(getComparePair(cmp.getAttribute('data-gallery-compare')));
+                    return;
+                }
                 const img = e.target.closest('.bp-gallery-item img');
                 if (img && img.src) {
                     openLightbox(img.src);
@@ -2326,7 +2518,6 @@
     }
 
     function bindLoadout() {
-        const section = document.querySelector('.bp-loadout-section');
         const grid = document.getElementById('bp-loadout-grid');
         const resetBtn = document.getElementById('bp-loadout-reset');
         if (resetBtn) {
@@ -2390,34 +2581,6 @@
                         });
                     }
                     e.stopPropagation();
-                    return;
-                }
-                const customizeBtn = e.target.closest('[data-action="customize-tier"]');
-                if (customizeBtn) {
-                    const idx = parseInt(customizeBtn.getAttribute('data-slot'), 10);
-                    if (!isNaN(idx) && idx >= 0 && idx <= 3) {
-                        const globalTier = state.look?.globalTier ?? 'T0';
-                        if (!state.look.slotTierOverride) state.look.slotTierOverride = [false, false, false, false];
-                        state.look.slotTierOverride = state.look.slotTierOverride.slice();
-                        state.look.slotTierOverride[idx] = true;
-                        if (!state.look.slots[idx]) state.look.slots[idx] = { gearType: 'Accent', material: 'Leather', tier: 'T0' };
-                        state.look.slots[idx] = { ...state.look.slots[idx], tier: globalTier };
-                        saveState();
-                        renderLoadout();
-                        renderGeneratePreview();
-                    }
-                    return;
-                }
-                const resetBtn2 = e.target.closest('[data-action="reset-tier-to-global"]');
-                if (resetBtn2) {
-                    const idx = parseInt(resetBtn2.getAttribute('data-slot'), 10);
-                    if (!isNaN(idx) && idx >= 0 && idx <= 3 && state.look?.slotTierOverride) {
-                        state.look.slotTierOverride = state.look.slotTierOverride.slice();
-                        state.look.slotTierOverride[idx] = false;
-                        saveState();
-                        renderLoadout();
-                        renderGeneratePreview();
-                    }
                     return;
                 }
                 const btn = e.target.closest('[data-action="set-material"], [data-action="set-tier"]');
