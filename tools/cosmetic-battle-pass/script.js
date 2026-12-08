@@ -708,6 +708,8 @@
             }
             if (tab.classList.contains('active')) activeTabId = tabId;
         });
+        const flowBtn = document.getElementById('bp-flow-open');
+        if (flowBtn) flowBtn.classList.toggle('is-hidden', isTabLocked('generate') || !(state.xpLog || []).length);
         if (activeTabId && isTabLocked(activeTabId)) {
             const firstUnlocked = tabOrder.find(id => !isTabLocked(id));
             const tab = document.querySelector('.bp-tab[data-tab="' + firstUnlocked + '"]');
@@ -902,12 +904,7 @@
         el.setAttribute('aria-hidden', 'true');
     }
 
-    function openUnlockReveal(unlocks) {
-        const el = document.getElementById('bp-unlock-reveal');
-        const list = document.getElementById('bp-reveal-list');
-        const sub = document.getElementById('bp-reveal-sub');
-        const equipBtn = document.getElementById('bp-reveal-equip');
-        if (!el || !list || !unlocks.length) return;
+    function renderUnlockList(list, unlocks) {
         list.innerHTML = '';
         unlocks.forEach(u => {
             const li = document.createElement('li');
@@ -936,6 +933,15 @@
             li.appendChild(body);
             list.appendChild(li);
         });
+    }
+
+    function openUnlockReveal(unlocks) {
+        const el = document.getElementById('bp-unlock-reveal');
+        const list = document.getElementById('bp-reveal-list');
+        const sub = document.getElementById('bp-reveal-sub');
+        const equipBtn = document.getElementById('bp-reveal-equip');
+        if (!el || !list || !unlocks.length) return;
+        renderUnlockList(list, unlocks);
         const level = getLevelFromXp(getTotalXp());
         if (sub) sub.textContent = 'Level ' + level + ' \u00b7 ' + getTotalXp().toLocaleString() + ' XP';
         // Offer to put the newest material on every slot, unless it is already there.
@@ -1000,6 +1006,38 @@
         if (noteEl) noteEl.value = '';
     }
 
+    /**
+     * Add an XP entry (or update one when editingId is given) and bring everything in line with the new total.
+     * Returns a message for the user and what the change unlocked. Used by the XP tab and the post-adventure flow.
+     */
+    function logXpEntry({ xp, date, name, note, editingId }) {
+        name = (name || '').slice(0, 80);
+        note = (note || '').slice(0, 200);
+        const levelBefore = getLevelFromXp(getTotalXp());
+        const unlocksBefore = getUnlockSnapshot(getTotalXp());
+        let message;
+        const editing = editingId ? state.xpLog.find(e => e.id === editingId) : null;
+        let entryId;
+        if (editing) {
+            Object.assign(editing, { xp, date, name, note });
+            entryId = editing.id;
+            message = 'Entry updated.';
+        } else {
+            const kind = state.xpLog.length === 0 ? 'start' : 'adventure';
+            entryId = xpLogEntryId();
+            state.xpLog.push({ id: entryId, kind, date, xp, name, note });
+            message = (kind === 'start' ? 'Starting XP set to ' : 'Added ') + xp.toLocaleString() + ' XP.';
+        }
+        applyXpChange();
+        const levelAfter = getLevelFromXp(getTotalXp());
+        if (levelAfter > levelBefore) {
+            message += ' Level ' + levelAfter + ' reached: ' + getThemeForLevelTier(levelAfter, 0) + ' unlocked!';
+        } else if (levelAfter < levelBefore) {
+            message += ' Now level ' + levelAfter + '.';
+        }
+        return { message, unlocked: diffUnlocks(unlocksBefore, getUnlockSnapshot(getTotalXp())), entryId };
+    }
+
     function bindXpAndMilestone() {
         const form = document.getElementById('bp-xp-form');
         const amountEl = document.getElementById('bp-xp-amount');
@@ -1025,30 +1063,12 @@
                 dateEl.focus();
                 return;
             }
-            const name = (nameEl ? nameEl.value : '').trim().slice(0, 80);
-            const note = (noteEl ? noteEl.value : '').trim().slice(0, 200);
-            const levelBefore = getLevelFromXp(state.currentXp + state.passXp);
-            const unlocksBefore = getUnlockSnapshot(getTotalXp());
-            let message;
-            const editing = editingXpLogId ? state.xpLog.find(e => e.id === editingXpLogId) : null;
-            if (editing) {
-                Object.assign(editing, { xp, date, name, note });
-                message = 'Entry updated.';
-            } else {
-                const kind = state.xpLog.length === 0 ? 'start' : 'adventure';
-                state.xpLog.push({ id: xpLogEntryId(), kind, date, xp, name, note });
-                message = (kind === 'start' ? 'Starting XP set to ' : 'Added ') + xp.toLocaleString() + ' XP.';
-            }
+            const name = (nameEl ? nameEl.value : '').trim();
+            const note = (noteEl ? noteEl.value : '').trim();
+            const editingId = editingXpLogId;
             resetXpForm();
-            applyXpChange();
-            const levelAfter = getLevelFromXp(state.currentXp + state.passXp);
-            if (levelAfter > levelBefore) {
-                message += ' Level ' + levelAfter + ' reached: ' + getThemeForLevelTier(levelAfter, 0) + ' unlocked!';
-            } else if (levelAfter < levelBefore) {
-                message += ' Now level ' + levelAfter + '.';
-            }
+            const { message, unlocked } = logXpEntry({ xp, date, name, note, editingId });
             showXpMessage(message, false);
-            const unlocked = diffUnlocks(unlocksBefore, getUnlockSnapshot(getTotalXp()));
             if (unlocked.length) openUnlockReveal(unlocked);
         });
 
@@ -1355,7 +1375,10 @@
     }
 
     function renderCurrentBuild() {
-        const container = document.getElementById('bp-build-chips');
+        renderBuildChipsInto(document.getElementById('bp-build-chips'));
+    }
+
+    function renderBuildChipsInto(container) {
         if (!container) return;
         const slots = state.look?.slots || [];
         const labels = slots.map((s, i) => {
@@ -1387,6 +1410,72 @@
         }
         if (composedEl) composedEl.value = prompt || '';
         renderCurrentBuild();
+    }
+
+    /** Ask the server for a look from the current loadout. Resolves to { ok: true, data } or { ok: false, error }. */
+    async function requestGeneration() {
+        const prompt = getFinalPrompt();
+        if (!prompt) return { ok: false, error: 'Set at least one loadout slot to a gear type other than None.' };
+        const qualityEl = document.getElementById('bp-gen-quality');
+        const modelSelectEl = document.getElementById('bp-gen-model');
+        try {
+            let image = await getPortraitAsBase64();
+            if (image) image = await compressImageDataUrl(image, 1024);
+            const xp = getTotalXp();
+            const seedStr = ((state.character && state.character.name) || 'Character').trim() + String(xp);
+            const body = {
+                prompt,
+                model: modelSelectEl ? modelSelectEl.value : 'gpt-image-2.6-flare',
+                size: '1024x1536',
+                quality: qualityEl ? qualityEl.value : 'medium',
+                seed: hashSeed(seedStr)
+            };
+            if (image) body.image = image;
+            const res = await fetch('/api/generate-image', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                const code = data.details || '';
+                const isBilling = code === 'billing_hard_limit_reached' || (data.error && /billing|limit|quota/i.test(data.error));
+                console.error('generate-image failed', res.status, { error: data.error, details: data.details, full: data });
+                return {
+                    ok: false,
+                    error: isBilling
+                        ? 'OpenAI billing limit reached. Add a payment method or increase your limit at platform.openai.com/account/billing.'
+                        : (data.error || res.statusText || 'Request failed') + (code ? ' (' + code + ')' : '')
+                };
+            }
+            if (!data.imageUrl) return { ok: false, error: 'The server sent no image.' };
+            return { ok: true, data };
+        } catch (e) {
+            return { ok: false, error: 'Network error: ' + (e.message || 'failed') };
+        }
+    }
+
+    /** Save a generated look to the gallery, tied to the latest XP log entry. Returns the new gallery entry. */
+    function addGeneratedToGallery(result) {
+        const latest = getLatestXpLogEntry();
+        const totalXp = getTotalXp();
+        const entry = {
+            id: galleryEntryId(),
+            imageUrl: result.imageUrl,
+            promptUsed: result.promptUsed,
+            model: result.model,
+            size: result.size,
+            quality: result.quality,
+            createdAt: result.createdAt || new Date().toISOString(),
+            xpLogId: latest ? latest.id : '',
+            logDate: latest ? latest.date : todayIso(),
+            level: getLevelFromXp(totalXp),
+            xp: totalXp
+        };
+        state.gallery.push(entry);
+        saveState();
+        renderGallery();
+        return entry;
     }
 
     function bindGenerateLook() {
@@ -1464,26 +1553,12 @@
                 resultWrap.classList.remove('bp-gen-result-hidden');
                 resultWrap.classList.add('bp-gen-result-visible');
             }
-            if (resultImageWrap && result.imageUrl) renderGenResult(result);
             if (result?.imageUrl) {
-                const latest = getLatestXpLogEntry();
-                const totalXp = state.currentXp + state.passXp;
-                state.gallery.push({
-                    id: galleryEntryId(),
-                    imageUrl: result.imageUrl,
-                    promptUsed: result.promptUsed,
-                    model: result.model,
-                    size: result.size,
-                    quality: result.quality,
-                    createdAt: result.createdAt,
-                    xpLogId: latest ? latest.id : '',
-                    logDate: latest ? latest.date : todayIso(),
-                    level: getLevelFromXp(totalXp),
-                    xp: totalXp
-                });
-                saveState();
-                renderGallery();
+                const entry = addGeneratedToGallery(result);
+                lastGenResult = { ...result, galleryId: entry.id };
             }
+            if (resultImageWrap && result.imageUrl) renderGenResult(lastGenResult);
+            updateResultCompareButton();
         }
 
         function showError(msg) {
@@ -1501,47 +1576,11 @@
 
         if (btn) {
             btn.addEventListener('click', async () => {
-                const prompt = getFinalPrompt();
-                if (!prompt) {
-                    showError('Set at least one loadout slot to a gear type other than None.');
-                    return;
-                }
                 setLoading(true);
-                try {
-                    let image = await getPortraitAsBase64();
-                    if (image) image = await compressImageDataUrl(image, 1024);
-                    const xp = state.currentXp + state.passXp;
-                    const seedStr = ((state.character && state.character.name) || 'Character').trim() + String(xp);
-                    const body = {
-                        prompt,
-                        model: modelSelectEl ? modelSelectEl.value : 'gpt-image-2.6-flare',
-                        size: '1024x1536',
-                        quality: qualityEl ? qualityEl.value : 'medium',
-                        seed: hashSeed(seedStr)
-                    };
-                    if (image) body.image = image;
-                    const res = await fetch('/api/generate-image', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(body)
-                    });
-                    const data = await res.json().catch(() => ({}));
-                    if (!res.ok) {
-                        const code = data.details || '';
-                        const isBilling = code === 'billing_hard_limit_reached' || (data.error && /billing|limit|quota/i.test(data.error));
-                        const msg = isBilling
-                            ? 'OpenAI billing limit reached. Add a payment method or increase your limit at platform.openai.com/account/billing.'
-                            : (data.error || res.statusText || 'Request failed') + (code && !isBilling ? ' (' + code + ')' : '');
-                        console.error('generate-image failed', res.status, { error: data.error, details: data.details, full: data });
-                        showError(msg);
-                        return;
-                    }
-                    showResult(data);
-                } catch (e) {
-                    showError('Network error: ' + (e.message || 'failed'));
-                } finally {
-                    setLoading(false);
-                }
+                const outcome = await requestGeneration();
+                setLoading(false);
+                if (outcome.ok) showResult(outcome.data);
+                else showError(outcome.error);
             });
         }
 
@@ -1553,6 +1592,12 @@
                 saveState();
                 renderHeroPortrait();
                 renderGeneratePreview();
+            });
+        }
+        const compareBtn = document.getElementById('bp-gen-compare');
+        if (compareBtn) {
+            compareBtn.addEventListener('click', () => {
+                if (lastGenResult && lastGenResult.galleryId) openComparePair(getComparePair('img:' + lastGenResult.galleryId));
             });
         }
         if (qualityEl) qualityEl.addEventListener('change', renderGeneratePreview);
@@ -1588,6 +1633,193 @@
 
     function galleryEntryId() {
         return 'g' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+    }
+
+    // --- Post-adventure flow: XP, then unlocks, then a new look ---
+
+    const flowState = { entryId: '', images: [], originalMaterials: null, busy: false };
+
+    function showFlowStep(n) {
+        [1, 2, 3].forEach(i => {
+            const step = document.getElementById('bp-flow-step-' + i);
+            if (step) step.classList.toggle('is-hidden', i !== n);
+            const dot = document.querySelector('[data-flow-dot="' + i + '"]');
+            if (dot) {
+                dot.classList.toggle('is-current', i === n);
+                dot.classList.toggle('is-done', i < n);
+            }
+        });
+    }
+
+    function openFlow() {
+        const el = document.getElementById('bp-flow');
+        if (!el || isTabLocked('generate')) return;
+        flowState.entryId = '';
+        flowState.images = [];
+        flowState.originalMaterials = null;
+        document.getElementById('bp-flow-xp').value = '';
+        document.getElementById('bp-flow-date').value = todayIso();
+        document.getElementById('bp-flow-name').value = '';
+        const err = document.getElementById('bp-flow-xp-error');
+        err.textContent = '';
+        err.classList.add('is-hidden');
+        showFlowStep(1);
+        el.classList.add('bp-reveal-open');
+        el.setAttribute('aria-hidden', 'false');
+        setTimeout(() => document.getElementById('bp-flow-xp').focus(), 50);
+    }
+
+    function closeFlow() {
+        const el = document.getElementById('bp-flow');
+        if (!el) return;
+        el.classList.remove('bp-reveal-open');
+        el.setAttribute('aria-hidden', 'true');
+    }
+
+    function setFlowEquip(on) {
+        const newest = getLoadoutMaterials().slice(-1)[0];
+        const slots = state.look?.slots || [];
+        if (!flowState.originalMaterials) flowState.originalMaterials = slots.map(sl => sl.material);
+        slots.forEach((sl, i) => {
+            if ((sl.gearType || '') === 'None') return;
+            sl.material = on ? newest : flowState.originalMaterials[i];
+        });
+        saveState();
+        renderLoadout();
+        renderGeneratePreview();
+        renderBuildChipsInto(document.getElementById('bp-flow-build'));
+    }
+
+    function showFlowUnlocks(message, unlocked) {
+        document.getElementById('bp-flow-xp-msg').textContent = message;
+        const list = document.getElementById('bp-flow-unlocks');
+        const none = document.getElementById('bp-flow-no-unlocks');
+        if (unlocked.length) {
+            renderUnlockList(list, unlocked);
+            list.classList.remove('is-hidden');
+            none.classList.add('is-hidden');
+        } else {
+            list.innerHTML = '';
+            list.classList.add('is-hidden');
+            const next = getAllUnlockedSubTiers(getTotalXp())._nextUnlock;
+            none.textContent = 'Nothing new unlocked this time.' + (next ? ' ' + next.need.toLocaleString() + ' XP to the next unlock.' : '');
+            none.classList.remove('is-hidden');
+        }
+        // Offer the newest material on every slot, ticked when it was just unlocked.
+        const newest = getLoadoutMaterials().slice(-1)[0];
+        const slots = (state.look?.slots || []).filter(sl => (sl.gearType || '') !== 'None');
+        const alreadyEquipped = slots.length > 0 && slots.every(sl => (sl.material || '') === newest);
+        const wrap = document.getElementById('bp-flow-equip-wrap');
+        const box = document.getElementById('bp-flow-equip');
+        document.getElementById('bp-flow-equip-label').textContent = 'Equip ' + newest + ' on all slots';
+        wrap.classList.toggle('is-hidden', !newest || alreadyEquipped || slots.length === 0);
+        flowState.originalMaterials = null;
+        box.checked = !wrap.classList.contains('is-hidden') && unlocked.some(u => u.isNew && u.material === newest);
+        if (box.checked) setFlowEquip(true);
+        renderBuildChipsInto(document.getElementById('bp-flow-build'));
+        showFlowStep(2);
+        setTimeout(() => document.getElementById('bp-flow-generate').focus(), 50);
+    }
+
+    function renderFlowImages() {
+        const wrap = document.getElementById('bp-flow-gen-images');
+        if (!wrap) return;
+        const mine = flowState.images.map(id => (state.gallery || []).find(g => g.id === id)).filter(Boolean);
+        wrap.innerHTML = '';
+        mine.forEach(g => {
+            const siblings = state.gallery.filter(x => x.xpLogId && x.xpLogId === g.xpLogId);
+            wrap.appendChild(canFeature(g) ? makeFeaturableThumb(g, 'New look', siblings) : makeTimelineThumb(g, 'New look'));
+        });
+        const hint = document.getElementById('bp-flow-gen-hint');
+        if (hint) hint.classList.toggle('is-hidden', mine.length < 2);
+        const pair = flowState.entryId ? getComparePair('node:' + flowState.entryId) : null;
+        const cmp = document.getElementById('bp-flow-compare');
+        if (cmp) cmp.classList.toggle('is-hidden', !pair || flowState.busy);
+        const portrait = document.getElementById('bp-flow-portrait');
+        if (portrait) portrait.classList.toggle('is-hidden', mine.length === 0 || flowState.busy);
+    }
+
+    async function runFlowGeneration() {
+        if (flowState.busy) return;
+        flowState.busy = true;
+        showFlowStep(3);
+        const status = document.getElementById('bp-flow-gen-status');
+        const again = document.getElementById('bp-flow-again');
+        status.style.color = '';
+        status.textContent = 'Generating the new look. This can take up to a minute.';
+        again.disabled = true;
+        renderFlowImages();
+        const outcome = await requestGeneration();
+        flowState.busy = false;
+        again.disabled = false;
+        if (outcome.ok) {
+            const entry = addGeneratedToGallery(outcome.data);
+            flowState.images.push(entry.id);
+            status.textContent = flowState.images.length > 1 ? 'Another look is ready.' : 'The new look is ready. It\'s saved in the gallery.';
+        } else {
+            status.textContent = outcome.error;
+            status.style.color = 'var(--error)';
+        }
+        renderFlowImages();
+    }
+
+    function bindFlow() {
+        const el = document.getElementById('bp-flow');
+        const openBtn = document.getElementById('bp-flow-open');
+        const form = document.getElementById('bp-flow-step-1');
+        if (!el || !form) return;
+        if (openBtn) openBtn.addEventListener('click', openFlow);
+        form.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const xpEl = document.getElementById('bp-flow-xp');
+            const dateEl = document.getElementById('bp-flow-date');
+            const err = document.getElementById('bp-flow-xp-error');
+            const xp = parseInt(xpEl.value, 10);
+            const fail = (msg, field) => { err.textContent = msg; err.classList.remove('is-hidden'); field.focus(); };
+            if (isNaN(xp) || xp <= 0 || String(xp) !== xpEl.value.trim()) return fail('Enter the XP as a whole number above 0.', xpEl);
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(dateEl.value)) return fail('Pick a date.', dateEl);
+            err.classList.add('is-hidden');
+            const result = logXpEntry({ xp, date: dateEl.value, name: document.getElementById('bp-flow-name').value.trim(), note: '' });
+            flowState.entryId = result.entryId;
+            showXpMessage(result.message, false);
+            showFlowUnlocks(result.message, result.unlocked);
+        });
+        document.getElementById('bp-flow-equip').addEventListener('change', (e) => setFlowEquip(e.target.checked));
+        el.addEventListener('click', (e) => {
+            if (e.target.closest('#bp-flow-close')) { closeFlow(); return; }
+            if (e.target.closest('#bp-flow-generate') || e.target.closest('#bp-flow-again')) { runFlowGeneration(); return; }
+            if (e.target.closest('#bp-flow-skip') || e.target.closest('#bp-flow-finish')) {
+                closeFlow();
+                switchToTab('timeline');
+                return;
+            }
+            if (e.target.closest('#bp-flow-compare')) {
+                openComparePair(getComparePair('node:' + flowState.entryId));
+                return;
+            }
+            if (e.target.closest('#bp-flow-portrait')) {
+                const mine = (state.gallery || []).filter(g => g.xpLogId === flowState.entryId);
+                const pick = getFeaturedImage(mine);
+                if (!pick) return;
+                state.character.portraitUrl = pick.imageUrl || '';
+                state.character.portraitDataUrl = pick.dataUrl || '';
+                saveState();
+                renderHeroPortrait();
+                renderGeneratePreview();
+                document.getElementById('bp-flow-gen-status').textContent = 'Display portrait updated. The reference portrait is unchanged.';
+                return;
+            }
+            const star = e.target.closest('[data-feature-id]');
+            if (star) { toggleFeatured(star.getAttribute('data-feature-id')); return; }
+            const thumb = e.target.closest('[data-timeline-src]');
+            if (thumb && thumb.getAttribute('data-timeline-src')) openLightbox(thumb.getAttribute('data-timeline-src'));
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape' || !el.classList.contains('bp-reveal-open')) return;
+            // Runs before the lightbox's own handler, so Escape on an open image closes just the image.
+            const lightboxOpen = document.getElementById('bp-lightbox')?.classList.contains('bp-lightbox-open');
+            if (!lightboxOpen) closeFlow();
+        }, true);
     }
 
     // --- Evolution timeline ---
@@ -1628,11 +1860,8 @@
         return btn;
     }
 
-    function renderTimeline() {
-        const strip = document.getElementById('bp-timeline-strip');
-        const list = document.getElementById('bp-timeline');
-        const empty = document.getElementById('bp-timeline-empty');
-        if (!strip || !list) return;
+    /** XP log nodes with their looks attached, plus looks made before the log (or whose entry was deleted). */
+    function getTimelineData() {
         const nodes = getTimelineEntries();
         const byId = {};
         nodes.forEach(n => { byId[n.entry.id] = n; });
@@ -1643,13 +1872,172 @@
             if (node) node.images.push(g);
             else earlier.push(g);
         });
+        return { nodes, earlier };
+    }
+
+    // --- Featured looks ---
+
+    /** The look that stands for an adventure: the one starred, else the newest. */
+    function getFeaturedImage(images) {
+        if (!images || !images.length) return null;
+        return images.find(g => g.featured) || images[images.length - 1];
+    }
+
+    /** A look can be featured only when it belongs to an XP log entry that still exists. */
+    function canFeature(entry) {
+        return !!(entry && entry.xpLogId && (state.xpLog || []).some(e => e.id === entry.xpLogId));
+    }
+
+    /** Star a look as its adventure's featured one (only one per adventure), or unstar it. */
+    function toggleFeatured(galleryId) {
+        const entry = (state.gallery || []).find(g => g.id === galleryId);
+        if (!canFeature(entry)) return;
+        const makeFeatured = !entry.featured;
+        state.gallery.forEach(g => { if (g.xpLogId === entry.xpLogId) delete g.featured; });
+        if (makeFeatured) entry.featured = true;
+        saveState();
+        renderGallery();
+        renderFlowImages();
+    }
+
+    function makeFeatureButton(entry, siblings) {
+        const featured = getFeaturedImage(siblings) === entry;
+        const explicit = !!entry.featured;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'bp-feature-btn' + (featured ? ' is-featured' : '');
+        b.setAttribute('data-feature-id', entry.id);
+        b.setAttribute('aria-pressed', explicit ? 'true' : 'false');
+        b.textContent = featured ? '\u2605' : '\u2606';
+        b.title = explicit ? 'Featured look for this adventure (click to unstar)'
+            : featured ? 'Shown for this adventure because it is the newest. Click to keep it featured.'
+            : 'Make this the featured look for this adventure';
+        b.setAttribute('aria-label', b.title);
+        return b;
+    }
+
+    function makeFeaturableThumb(entry, label, siblings) {
+        const wrap = document.createElement('div');
+        wrap.className = 'bp-thumb-wrap';
+        wrap.appendChild(makeTimelineThumb(entry, label));
+        if (siblings.length > 1 || entry.featured) wrap.appendChild(makeFeatureButton(entry, siblings));
+        return wrap;
+    }
+
+    // --- Before / after ---
+
+    /**
+     * Points in time that have a look, oldest first: each look from before the XP log on its own,
+     * then each XP entry with looks (shown by its featured look).
+     */
+    function getLookGroups() {
+        const { nodes, earlier } = getTimelineData();
+        const groups = earlier.map(g => ({ key: 'g:' + g.id, images: [g], label: getGalleryCaption(g) || 'Earlier look' }));
+        nodes.forEach(n => {
+            if (!n.images.length) return;
+            groups.push({ key: 'node:' + n.entry.id, images: n.images, label: 'Level ' + n.level + ' \u00b7 ' + (n.entry.name || formatLogDate(n.entry.date)) });
+        });
+        return groups;
+    }
+
+    /**
+     * What to compare. key "node:<xpLogId>" compares that adventure's featured look with the one before;
+     * key "img:<galleryId>" compares that exact look with the featured look of the adventure before its own.
+     */
+    function getComparePair(key) {
+        const groups = getLookGroups();
+        let idx = -1;
+        let after = null;
+        if (key.startsWith('node:')) {
+            idx = groups.findIndex(gr => gr.key === key);
+            if (idx >= 0) after = getFeaturedImage(groups[idx].images);
+        } else if (key.startsWith('img:')) {
+            const id = key.slice(4);
+            idx = groups.findIndex(gr => gr.images.some(g => g.id === id));
+            if (idx >= 0) after = groups[idx].images.find(g => g.id === id);
+        }
+        if (idx <= 0 || !after) return null;
+        const prev = groups[idx - 1];
+        return { before: getFeaturedImage(prev.images), beforeLabel: prev.label, after, afterLabel: groups[idx].label };
+    }
+
+    function setCompareSplit(pct) {
+        pct = Math.max(0, Math.min(100, pct));
+        const after = document.getElementById('bp-compare-after');
+        const divider = document.getElementById('bp-compare-divider');
+        const range = document.getElementById('bp-compare-range');
+        if (after) after.style.clipPath = 'inset(0 0 0 ' + pct + '%)';
+        if (divider) divider.style.left = pct + '%';
+        if (range && String(range.value) !== String(Math.round(pct))) range.value = Math.round(pct);
+    }
+
+    function openComparePair(pair) {
+        const el = document.getElementById('bp-compare');
+        if (!el || !pair) return;
+        document.getElementById('bp-compare-before').src = getGallerySrc(pair.before);
+        document.getElementById('bp-compare-after').src = getGallerySrc(pair.after);
+        document.getElementById('bp-compare-label-before').textContent = 'Before: ' + pair.beforeLabel;
+        document.getElementById('bp-compare-label-after').textContent = 'After: ' + pair.afterLabel;
+        setCompareSplit(50);
+        el.classList.add('bp-reveal-open');
+        el.setAttribute('aria-hidden', 'false');
+        setTimeout(() => { const r = document.getElementById('bp-compare-range'); if (r) r.focus(); }, 50);
+    }
+
+    function closeCompare() {
+        const el = document.getElementById('bp-compare');
+        if (!el) return;
+        el.classList.remove('bp-reveal-open');
+        el.setAttribute('aria-hidden', 'true');
+    }
+
+    function bindCompare() {
+        const el = document.getElementById('bp-compare');
+        const stage = document.getElementById('bp-compare-stage');
+        const range = document.getElementById('bp-compare-range');
+        if (!el || !stage || !range) return;
+        range.addEventListener('input', () => setCompareSplit(parseFloat(range.value)));
+        let dragging = false;
+        const fromPointer = (e) => {
+            const r = stage.getBoundingClientRect();
+            if (r.width) setCompareSplit(((e.clientX - r.left) / r.width) * 100);
+        };
+        stage.addEventListener('pointerdown', (e) => { dragging = true; stage.setPointerCapture(e.pointerId); fromPointer(e); });
+        stage.addEventListener('pointermove', (e) => { if (dragging) fromPointer(e); });
+        stage.addEventListener('pointerup', () => { dragging = false; });
+        stage.addEventListener('pointercancel', () => { dragging = false; });
+        el.addEventListener('click', (e) => {
+            if (e.target.closest('#bp-compare-close') || e.target.classList.contains('bp-reveal-backdrop')) closeCompare();
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && el.classList.contains('bp-reveal-open')) {
+                e.stopImmediatePropagation();
+                closeCompare();
+            }
+        }, true);
+    }
+
+    /** Show "Compare with last adventure" under a Generate-tab result when there is a look before it. */
+    function updateResultCompareButton() {
+        const btn = document.getElementById('bp-gen-compare');
+        if (!btn) return;
+        const pair = lastGenResult && lastGenResult.galleryId ? getComparePair('img:' + lastGenResult.galleryId) : null;
+        btn.classList.toggle('is-hidden', !pair);
+    }
+
+    function renderTimeline() {
+        const strip = document.getElementById('bp-timeline-strip');
+        const list = document.getElementById('bp-timeline');
+        const empty = document.getElementById('bp-timeline-empty');
+        if (!strip || !list) return;
+        const { nodes, earlier } = getTimelineData();
 
         // At a glance: one look per point in time, oldest to newest.
         strip.innerHTML = '';
         const stripItems = [];
         earlier.forEach(g => stripItems.push({ image: g, label: g.level ? 'Level ' + g.level : 'Earlier', sub: getGalleryCaption(g).split(' \u00b7 ')[0] }));
         nodes.forEach(n => {
-            if (n.images.length) stripItems.push({ image: n.images[n.images.length - 1], label: 'Level ' + n.level + ' \u00b7 ' + n.material, sub: n.entry.name || formatLogDate(n.entry.date) });
+            if (n.images.length) stripItems.push({ image: getFeaturedImage(n.images), label: 'Level ' + n.level + ' \u00b7 ' + n.material, sub: n.entry.name || formatLogDate(n.entry.date) });
         });
         stripItems.forEach(it => {
             const fig = document.createElement('figure');
@@ -1705,13 +2093,21 @@
             if (opts.images.length) {
                 const thumbs = document.createElement('div');
                 thumbs.className = 'bp-timeline-thumbs';
-                opts.images.forEach(g => thumbs.appendChild(makeTimelineThumb(g, opts.title)));
+                opts.images.forEach(g => thumbs.appendChild(opts.canFeature ? makeFeaturableThumb(g, opts.title, opts.images) : makeTimelineThumb(g, opts.title)));
                 body.appendChild(thumbs);
             } else if (opts.emptyText) {
                 const none = document.createElement('div');
                 none.className = 'bp-timeline-none';
                 none.textContent = opts.emptyText;
                 body.appendChild(none);
+            }
+            if (opts.compareKey) {
+                const cmp = document.createElement('button');
+                cmp.type = 'button';
+                cmp.className = 'btn-secondary bp-timeline-compare';
+                cmp.textContent = 'Compare with previous';
+                cmp.setAttribute('data-compare-key', opts.compareKey);
+                body.appendChild(cmp);
             }
             li.appendChild(marker);
             li.appendChild(body);
@@ -1731,6 +2127,8 @@
                 meta: metaParts.join(' \u00b7 '),
                 note: e.note,
                 images: n.images,
+                canFeature: true,
+                compareKey: getComparePair('node:' + e.id) ? 'node:' + e.id : '',
                 emptyText: 'No look generated for this one.'
             });
         });
@@ -1741,6 +2139,16 @@
         const panel = document.getElementById('bp-tab-timeline');
         if (!panel) return;
         panel.addEventListener('click', (e) => {
+            const star = e.target.closest('[data-feature-id]');
+            if (star) {
+                toggleFeatured(star.getAttribute('data-feature-id'));
+                return;
+            }
+            const cmp = e.target.closest('[data-compare-key]');
+            if (cmp) {
+                openComparePair(getComparePair(cmp.getAttribute('data-compare-key')));
+                return;
+            }
             const thumb = e.target.closest('[data-timeline-src]');
             if (thumb && thumb.getAttribute('data-timeline-src')) openLightbox(thumb.getAttribute('data-timeline-src'));
         });
@@ -1797,6 +2205,21 @@
             del.textContent = 'Delete';
             del.setAttribute('data-action', 'delete');
             del.setAttribute('data-gallery-id', id);
+            if (canFeature(entry)) {
+                const siblings = state.gallery.filter(g => g.xpLogId === entry.xpLogId);
+                const isFeatured = getFeaturedImage(siblings) === entry;
+                const star = document.createElement('button');
+                star.type = 'button';
+                star.className = 'btn-secondary bp-gallery-star' + (isFeatured ? ' is-featured' : '');
+                star.textContent = isFeatured ? '★ Featured' : '☆ Feature';
+                star.title = entry.featured ? 'Featured look for this adventure (click to unstar)'
+                    : isFeatured ? 'Shown on the timeline because it is the newest for this adventure. Click to keep it featured.'
+                    : 'Make this the featured look for its adventure on the timeline';
+                star.setAttribute('aria-pressed', entry.featured ? 'true' : 'false');
+                star.setAttribute('data-action', 'feature');
+                star.setAttribute('data-gallery-id', id);
+                actions.appendChild(star);
+            }
             actions.appendChild(dl);
             actions.appendChild(setPortrait);
             actions.appendChild(del);
@@ -1806,6 +2229,7 @@
             container.appendChild(item);
         });
         renderTimeline();
+        updateResultCompareButton();
     }
 
     function handleGalleryAction(action, entryId) {
@@ -1837,6 +2261,8 @@
             }
             saveState();
             renderCharacterCard();
+        } else if (action === 'feature') {
+            toggleFeatured(entryId);
         } else if (action === 'delete') {
             if (!confirm('Delete this image from the gallery?')) return;
             state.gallery = state.gallery.filter(e => e.id !== entryId);
@@ -2132,6 +2558,8 @@
         bindGalleryAdd();
         bindTimeline();
         bindUnlockReveal();
+        bindCompare();
+        bindFlow();
         renderGallery();
         updateGenerateButton();
         updateXpSectionCopy();

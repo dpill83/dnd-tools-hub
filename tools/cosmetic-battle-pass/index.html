@@ -51,6 +51,7 @@
                     </div>
                 </section>
                 <div id="bp-at-a-glance" class="bp-at-a-glance" role="status" aria-live="polite"></div>
+                <button type="button" id="bp-flow-open" class="bp-flow-open-btn is-hidden">&#9876;&#65039; After an adventure</button>
             </div>
             <div class="bp-dashboard-portrait">
                 <div class="bp-character-card card">
@@ -271,6 +272,7 @@
                 <div id="bp-gen-result-image-wrap" class="bp-gen-result-image-wrap"></div>
                 <div id="bp-gen-result-actions" class="bp-gen-result-actions bp-gen-result-hidden">
                     <button type="button" id="bp-gen-set-portrait" class="btn-secondary">Set as portrait</button>
+                    <button type="button" id="bp-gen-compare" class="btn-secondary is-hidden">Compare with last adventure</button>
                 </div>
             </div>
             <details class="bp-advanced-prompts">
@@ -316,6 +318,92 @@
                     <button type="button" id="bp-reveal-loadout" class="btn-secondary">Go to Loadout</button>
                     <button type="button" id="bp-reveal-close" class="btn-secondary">Close</button>
                 </div>
+            </div>
+        </div>
+
+        <div id="bp-flow" class="bp-reveal bp-flow" role="dialog" aria-modal="true" aria-labelledby="bp-flow-title" aria-hidden="true">
+            <div class="bp-reveal-backdrop bp-flow-backdrop"></div>
+            <div class="bp-reveal-card bp-flow-card">
+                <div class="bp-flow-head">
+                    <h2 id="bp-flow-title" class="bp-reveal-title">After an adventure</h2>
+                    <button type="button" id="bp-flow-close" class="bp-flow-x" aria-label="Close">&times;</button>
+                </div>
+                <ol class="bp-flow-steps" aria-label="Steps">
+                    <li data-flow-dot="1">XP</li>
+                    <li data-flow-dot="2">Unlocks</li>
+                    <li data-flow-dot="3">New look</li>
+                </ol>
+
+                <form id="bp-flow-step-1" class="bp-flow-step" novalidate>
+                    <p class="help-text">How much XP did the adventure give?</p>
+                    <div class="bp-xp-form-row">
+                        <label class="bp-xp-field">
+                            <span>XP gained</span>
+                            <input type="number" id="bp-flow-xp" min="1" step="1" placeholder="e.g. 1200" required>
+                        </label>
+                        <label class="bp-xp-field">
+                            <span>Date</span>
+                            <input type="date" id="bp-flow-date" required>
+                        </label>
+                    </div>
+                    <label class="bp-xp-field bp-xp-field-wide">
+                        <span>Adventure name (optional)</span>
+                        <input type="text" id="bp-flow-name" maxlength="80" placeholder="e.g. The Drowned Temple">
+                    </label>
+                    <p id="bp-flow-xp-error" class="bp-xp-error is-hidden"></p>
+                    <div class="bp-reveal-actions">
+                        <button type="submit" class="bp-generate-btn">Add XP</button>
+                    </div>
+                </form>
+
+                <div id="bp-flow-step-2" class="bp-flow-step is-hidden">
+                    <p id="bp-flow-xp-msg" class="bp-reveal-sub"></p>
+                    <ul id="bp-flow-unlocks" class="bp-reveal-list"></ul>
+                    <p id="bp-flow-no-unlocks" class="help-text is-hidden"></p>
+                    <label id="bp-flow-equip-wrap" class="bp-flow-equip is-hidden">
+                        <input type="checkbox" id="bp-flow-equip">
+                        <span id="bp-flow-equip-label">Equip on all slots</span>
+                    </label>
+                    <div class="bp-flow-build">
+                        <span class="bp-build-label">Look to generate:</span>
+                        <div id="bp-flow-build" class="bp-build-chips"></div>
+                    </div>
+                    <div class="bp-reveal-actions">
+                        <button type="button" id="bp-flow-generate" class="bp-generate-btn">Generate look</button>
+                        <button type="button" id="bp-flow-skip" class="btn-secondary">Skip for now</button>
+                    </div>
+                </div>
+
+                <div id="bp-flow-step-3" class="bp-flow-step is-hidden">
+                    <p id="bp-flow-gen-status" class="bp-reveal-sub" aria-live="polite"></p>
+                    <div id="bp-flow-gen-images" class="bp-flow-gen-images"></div>
+                    <p id="bp-flow-gen-hint" class="help-text is-hidden">Made more than one? Star the one you like best. It becomes this adventure's look on the timeline.</p>
+                    <div class="bp-reveal-actions">
+                        <button type="button" id="bp-flow-again" class="btn-secondary">Generate another</button>
+                        <button type="button" id="bp-flow-compare" class="btn-secondary is-hidden">Compare with last adventure</button>
+                        <button type="button" id="bp-flow-portrait" class="btn-secondary is-hidden">Set as display portrait</button>
+                        <button type="button" id="bp-flow-finish" class="bp-generate-btn">Open timeline</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="bp-compare" class="bp-reveal bp-compare" role="dialog" aria-modal="true" aria-labelledby="bp-compare-title" aria-hidden="true">
+            <div class="bp-reveal-backdrop"></div>
+            <div class="bp-compare-card">
+                <div class="bp-flow-head">
+                    <h2 id="bp-compare-title" class="bp-reveal-title">Before and after</h2>
+                    <button type="button" id="bp-compare-close" class="bp-flow-x" aria-label="Close">&times;</button>
+                </div>
+                <div id="bp-compare-stage" class="bp-compare-stage">
+                    <img id="bp-compare-before" class="bp-compare-img" alt="Before">
+                    <img id="bp-compare-after" class="bp-compare-img bp-compare-after" alt="After">
+                    <div id="bp-compare-divider" class="bp-compare-divider" aria-hidden="true"><span></span></div>
+                    <span id="bp-compare-label-before" class="bp-compare-tag bp-compare-tag-before"></span>
+                    <span id="bp-compare-label-after" class="bp-compare-tag bp-compare-tag-after"></span>
+                </div>
+                <input type="range" id="bp-compare-range" class="bp-compare-range" min="0" max="100" value="50" aria-label="Slide between before and after">
+                <p class="help-text bp-compare-help">Drag across the picture or use the slider.</p>
             </div>
         </div>
 
