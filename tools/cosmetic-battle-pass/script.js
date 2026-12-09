@@ -1522,15 +1522,20 @@
 
     function renderGeneratePreview() {
         const portraitEl = document.getElementById('bp-gen-preview-portrait');
+        const portraitImg = document.getElementById('bp-gen-reference-img');
+        const portraitSrc = getPortraitSrc();
         const modelEl = document.getElementById('bp-gen-preview-model');
         const composedEl = document.getElementById('bp-composed-prompt');
         const qualityEl = document.getElementById('bp-gen-quality');
         const modelSelectEl = document.getElementById('bp-gen-model');
         const prompt = getFinalPrompt();
 
-        if (portraitEl) {
-            portraitEl.textContent = getPortraitSrc() ? 'Portrait base: Reference portrait' : 'Portrait base: No reference portrait, generating from scratch';
+        if (portraitImg) {
+            if (portraitSrc) portraitImg.src = portraitSrc;
+            else portraitImg.removeAttribute('src');
+            portraitImg.classList.toggle('is-hidden', !portraitSrc);
         }
+        if (portraitEl) portraitEl.hidden = !!portraitSrc;
         if (modelEl && modelSelectEl && qualityEl) {
             modelEl.textContent = 'Model: ' + (modelSelectEl.value || 'gpt-image-2.6-flare') + ' · Quality: ' + (qualityEl.value || 'medium');
         }
@@ -2404,25 +2409,8 @@
         if (empty) empty.classList.toggle('is-hidden', total > 0);
         const link = document.getElementById('bp-gen-gallery-link');
         if (link) link.textContent = total ? 'See all ' + total + (total === 1 ? ' look' : ' looks') + ' in the gallery' : 'Open the gallery';
-        renderLatestLook();
         renderTimeline();
         updateResultCompareButton();
-    }
-
-    /** The newest look, shown beside the current build so the next one can be judged against it. */
-    function renderLatestLook() {
-        const img = document.getElementById('bp-gen-latest-img');
-        if (!img) return;
-        const groups = getLookGroups();
-        const latest = groups.length ? getFeaturedImage(groups[groups.length - 1].images) : null;
-        const src = latest ? getGallerySrc(latest) : '';
-        if (src) {
-            img.src = src;
-            img.alt = 'Latest look: ' + (getGalleryCaption(latest) || 'generated look');
-        } else {
-            img.removeAttribute('src');
-        }
-        img.classList.toggle('is-hidden', !src);
     }
 
     function handleGalleryAction(action, entryId) {
