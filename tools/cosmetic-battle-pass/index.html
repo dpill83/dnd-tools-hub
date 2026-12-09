@@ -6,306 +6,326 @@
     <title>Cosmetic Battle Pass – D&D 5e</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@400;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="../../global.css">
     <link rel="stylesheet" href="../../styles.css">
     <link rel="stylesheet" href="battle-pass.css">
 </head>
-<body>
-    <div class="container battle-pass-app">
-        <header class="bp-header">
-            <div>
-                <h1>Cosmetic Battle Pass</h1>
+<body class="bp-body">
+    <div class="battle-pass-app bp-app">
+        <nav class="bp-side" aria-label="Battle pass sections">
+            <div class="bp-brand">Cosmetic Battle Pass</div>
+            <div class="bp-side-char">
+                <img id="bp-side-portrait" class="bp-side-portrait is-hidden" alt="">
+                <span id="bp-side-portrait-empty" class="bp-side-portrait bp-side-portrait-empty" aria-hidden="true">?</span>
+                <div class="bp-side-char-text">
+                    <span id="bp-char-card-name" class="bp-side-name">—</span>
+                    <span id="bp-side-meta" class="bp-side-meta">—</span>
+                </div>
             </div>
-            <div class="bp-header-actions">
-                <a href="../../index.html" class="theme-toggle" aria-label="Hub">&#127968;</a>
-                <button type="button" id="theme-toggle" class="theme-toggle" aria-label="Toggle dark mode">&#127769;</button>
+            <div class="bp-side-groups">
+                <div class="bp-side-group">
+                    <span class="bp-side-label">Progress</span>
+                    <button type="button" class="bp-tab active" data-tab="xp">Log XP</button>
+                    <button type="button" class="bp-tab" data-tab="timeline">Timeline</button>
+                </div>
+                <div class="bp-side-group">
+                    <span class="bp-side-label">Look</span>
+                    <button type="button" class="bp-tab" data-tab="dashboard">Loadout &amp; generate</button>
+                    <button type="button" class="bp-tab" data-tab="gallery">Gallery</button>
+                </div>
+                <div class="bp-side-group">
+                    <span class="bp-side-label">Setup</span>
+                    <button type="button" class="bp-tab" data-tab="character">Character</button>
+                    <button type="button" class="bp-tab" data-tab="catalog">Gear catalog</button>
+                    <button type="button" class="bp-tab" data-tab="settings">Settings &amp; backup</button>
+                </div>
             </div>
-        </header>
+            <div class="bp-side-actions">
+                <a href="../../index.html" class="bp-icon-btn" aria-label="Back to tools hub" title="Back to tools hub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg></a>
+                <button type="button" id="theme-toggle" class="bp-icon-btn" aria-label="Toggle dark mode" title="Toggle dark mode"><svg class="bp-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg><svg class="bp-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+            </div>
+        </nav>
 
-        <!-- Dashboard: Battle Pass card + At-a-glance strip | Character card -->
-        <div class="bp-dashboard-row">
-            <div class="bp-dashboard-left">
-                <section id="bp-dashboard-hero" class="bp-dashboard-hero bp-hero-fantasy" data-level="1">
-                    <div class="bp-hero-bg" aria-hidden="true"></div>
-                    <div class="bp-hero-content">
-                        <div class="bp-hero-top">
-                            <div class="bp-level-badge" id="bp-hero-level">1</div>
-                            <div class="bp-theme-name" id="bp-hero-theme">Cotton</div>
-                        </div>
-                        <div class="bp-progress-bar-wrap">
-                            <div class="bp-progress-bar-fill" id="bp-progress-fill"></div>
-                            <div class="bp-progress-bar-shine"></div>
-                            <div id="bp-progress-tier-markers" class="bp-progress-tier-markers" aria-hidden="true"></div>
-                        </div>
-                        <div class="bp-next-unlock">
-                            <div class="bp-ring-wrap">
-                                <svg class="bp-ring-svg" viewBox="0 0 36 36">
-                                    <circle class="bp-ring-bg" cx="18" cy="18" r="16" stroke-width="3"/>
-                                    <circle class="bp-ring-fill" id="bp-ring-fill" cx="18" cy="18" r="16" stroke-width="3" stroke-dasharray="100" stroke-dashoffset="100"/>
-                                </svg>
+        <main class="bp-main">
+            <div id="bp-tab-xp" class="bp-tab-content active">
+                <section id="bp-dashboard-hero" class="bp-card bp-progress-card" aria-label="Current progress">
+                    <div id="bp-hero-portrait-wrap" class="bp-progress-portrait" role="button" tabindex="0" aria-label="Upload a portrait">
+                        <img id="bp-hero-portrait-img" class="bp-hero-portrait-img" alt="Character portrait">
+                        <span id="bp-hero-portrait-placeholder" class="bp-hero-portrait-placeholder">Add a portrait</span>
+                    </div>
+                    <input type="file" id="bp-hero-portrait-file" accept="image/*" aria-label="Upload a character portrait" class="bp-hero-portrait-input">
+                    <div class="bp-progress-body">
+                        <div class="bp-progress-top">
+                            <div class="bp-progress-title">
+                                <div class="bp-level-badge" id="bp-hero-level">1</div>
+                                <div class="bp-progress-title-text">
+                                    <span id="bp-hero-kicker" class="bp-kicker">Level 1 material</span>
+                                    <h1 class="bp-theme-name" id="bp-hero-theme">Cotton</h1>
+                                </div>
                             </div>
-                            <span class="bp-next-unlock-icon" aria-hidden="true">&#10026;</span>
-                            <span id="bp-next-unlock-text">Next unlock in 75 XP (Tier 1)</span>
+                            <div class="bp-progress-xp">
+                                <span class="bp-progress-xp-total"><span id="bp-hero-xp">0</span> <small>XP</small></span>
+                                <span id="bp-hero-xp-next" class="bp-progress-xp-next"></span>
+                            </div>
+                        </div>
+                        <div class="bp-progress-bar-wrap" aria-hidden="true">
+                            <div class="bp-progress-bar-fill" id="bp-progress-fill"></div>
+                            <div class="bp-progress-bar-ghost" id="bp-progress-ghost"></div>
+                            <div id="bp-progress-tier-markers" class="bp-progress-tier-markers"></div>
+                        </div>
+                        <ol id="bp-tier-steps" class="bp-tier-steps" aria-label="This level's intensities"></ol>
+                        <div class="bp-next-unlock">
+                            <div class="bp-next-unlock-text">
+                                <span id="bp-next-unlock-kicker" class="bp-kicker bp-kicker-gold">Next unlock</span>
+                                <span id="bp-next-unlock-text">—</span>
+                            </div>
+                            <button type="button" id="bp-flow-open" class="bp-btn-primary is-hidden">Log an adventure</button>
                         </div>
                     </div>
                 </section>
-                <div id="bp-at-a-glance" class="bp-at-a-glance" role="status" aria-live="polite"></div>
-                <button type="button" id="bp-flow-open" class="bp-flow-open-btn is-hidden">&#9876;&#65039; After an adventure</button>
-            </div>
-            <div class="bp-dashboard-portrait">
-                <div class="bp-character-card card">
-                    <div class="bp-character-card-header">
-                        <span id="bp-char-card-name" class="bp-char-card-name">—</span>
-                        <span id="bp-char-card-class" class="bp-char-card-class hint">—</span>
-                    </div>
-                    <div id="bp-hero-portrait-wrap" class="bp-hero-portrait-wrap" role="button" tabindex="0" aria-label="Set portrait – click to upload">
-                        <img id="bp-hero-portrait-img" class="bp-hero-portrait-img" alt="Character portrait">
-                        <span id="bp-hero-portrait-placeholder" class="bp-hero-portrait-placeholder">Set portrait</span>
-                    </div>
-                    <input type="file" id="bp-hero-portrait-file" accept="image/*" aria-label="Set character portrait" class="bp-hero-portrait-input">
-                </div>
-            </div>
-        </div>
 
-        <div class="bp-tabs">
-            <button type="button" class="bp-tab active" data-tab="xp">XP Level</button>
-            <button type="button" class="bp-tab" data-tab="character">Character</button>
-            <button type="button" class="bp-tab" data-tab="catalog">Catalog</button>
-            <button type="button" class="bp-tab" data-tab="dashboard">Loadout</button>
-            <button type="button" class="bp-tab" data-tab="generate">Generate & Gallery</button>
-            <button type="button" class="bp-tab" data-tab="timeline">Timeline</button>
-            <button type="button" class="bp-tab" data-tab="settings">Settings</button>
-        </div>
+                <div class="bp-xp-columns">
+                    <section class="bp-card bp-xp-form-card" aria-labelledby="bp-xp-heading">
+                        <h2 id="bp-xp-heading">Enter starting XP</h2>
+                        <p id="bp-xp-help" class="help-text">Enter the character's XP so far to unlock the other sections.</p>
+                        <form id="bp-xp-form" class="bp-xp-form" novalidate>
+                            <div class="bp-xp-form-row">
+                                <label class="bp-xp-field">
+                                    <span id="bp-xp-label">Starting XP</span>
+                                    <input type="number" id="bp-xp-amount" min="1" step="1" placeholder="e.g. 1200" inputmode="numeric" required>
+                                </label>
+                                <label class="bp-xp-field">
+                                    <span>Date</span>
+                                    <input type="date" id="bp-xp-date" required>
+                                </label>
+                            </div>
+                            <label class="bp-xp-field">
+                                <span>Adventure name <em>(optional)</em></span>
+                                <input type="text" id="bp-xp-name" maxlength="80" placeholder="e.g. The Drowned Temple">
+                            </label>
+                            <label class="bp-xp-field">
+                                <span>Note <em>(optional)</em></span>
+                                <input type="text" id="bp-xp-note" maxlength="200" placeholder="Anything worth remembering">
+                            </label>
+                            <div class="bp-xp-form-actions">
+                                <span id="bp-xp-preview" class="bp-xp-preview" aria-live="polite"></span>
+                                <div class="bp-xp-form-buttons">
+                                    <button type="button" id="bp-xp-cancel" class="btn-secondary is-hidden">Cancel edit</button>
+                                    <button type="submit" id="bp-xp-submit" class="bp-btn-primary">Add XP</button>
+                                </div>
+                            </div>
+                        </form>
+                        <span id="bp-xp-error" class="bp-xp-error is-hidden"></span>
+                    </section>
 
-        <div id="bp-tab-xp" class="bp-tab-content active">
-            <section class="bp-form-section">
-                <h2 id="bp-xp-heading">Enter starting XP</h2>
-                <p id="bp-xp-help" class="help-text">Enter the character's XP so far to unlock the other tabs.</p>
-                <p class="bp-xp-total">Total XP: <strong id="bp-xp-total">0</strong></p>
-                <form id="bp-xp-form" class="bp-xp-form" novalidate>
-                    <div class="bp-xp-form-row">
-                        <label class="bp-xp-field">
-                            <span id="bp-xp-label">Starting XP</span>
-                            <input type="number" id="bp-xp-amount" min="1" step="1" placeholder="e.g. 1200" required>
-                        </label>
-                        <label class="bp-xp-field">
-                            <span>Date</span>
-                            <input type="date" id="bp-xp-date" required>
-                        </label>
-                    </div>
-                    <div class="bp-xp-form-row">
-                        <label class="bp-xp-field bp-xp-field-wide">
-                            <span>Adventure name (optional)</span>
-                            <input type="text" id="bp-xp-name" maxlength="80" placeholder="e.g. The Drowned Temple">
-                        </label>
-                    </div>
-                    <div class="bp-xp-form-row">
-                        <label class="bp-xp-field bp-xp-field-wide">
-                            <span>Note (optional)</span>
-                            <input type="text" id="bp-xp-note" maxlength="200" placeholder="Anything worth remembering">
-                        </label>
-                    </div>
-                    <div class="bp-xp-form-actions">
-                        <button type="submit" id="bp-xp-submit" class="bp-generate-btn">Add XP</button>
-                        <button type="button" id="bp-xp-cancel" class="btn-secondary is-hidden">Cancel edit</button>
-                    </div>
-                </form>
-                <span id="bp-xp-error" class="bp-xp-error is-hidden"></span>
-                <div id="bp-xp-log-wrap" class="bp-xp-log-wrap is-hidden">
-                    <h3>XP log</h3>
-                    <ul id="bp-xp-log" class="bp-xp-log"></ul>
-                </div>
-                <div class="bp-tab-nav">
-                    <button type="button" class="btn-secondary bp-tab-nav-next" data-tab-nav="character">Next</button>
-                </div>
-            </section>
-        </div>
-
-        <div id="bp-tab-dashboard" class="bp-tab-content">
-            <section class="bp-form-section bp-loadout-section">
-                <h2>Your look (4 slots)</h2>
-                <p class="help-text">Choose gear, material, and tier for each slot. For each slot, use the <strong>Material</strong> row (Cotton, Leather, Silk, etc.) to choose what each piece is made of. Generate look uses these 4 selections.</p>
-                <button type="button" id="bp-loadout-reset" class="btn-secondary">Reset to defaults</button>
-                <p class="bp-tier-legend">Tier intensity: Subtle, Noticeable, Ornate, Signature.</p>
-                <details class="bp-tier-meanings-details">
-                    <summary>Tier meanings</summary>
-                    <ul class="bp-tier-meanings-list">
-                        <li><strong>Subtle:</strong> minimal trim, starter detail</li>
-                        <li><strong>Noticeable:</strong> clearer upgrade, more visible trim/texture</li>
-                        <li><strong>Ornate:</strong> layered embellishment, emblem work</li>
-                        <li><strong>Signature:</strong> fully realized matched set, most elaborate</li>
-                    </ul>
-                </details>
-                <div id="bp-loadout-grid" class="bp-loadout-grid"></div>
-                <div class="bp-tab-nav">
-                    <button type="button" class="btn-secondary bp-tab-nav-prev" data-tab-nav="catalog">Prev</button>
-                    <button type="button" class="btn-secondary bp-tab-nav-next" data-tab-nav="generate">Next</button>
-                </div>
-            </section>
-        </div>
-
-        <div id="bp-tab-character" class="bp-tab-content">
-            <section class="bp-form-section">
-                <h2>Character</h2>
-                <div class="bp-form-group">
-                    <label for="bp-char-name">Name</label>
-                    <input type="text" id="bp-char-name" placeholder="Character name">
-                </div>
-                <div class="bp-form-group">
-                    <label for="bp-char-class">Class</label>
-                    <input type="text" id="bp-char-class" placeholder="e.g. Cleric">
-                </div>
-                <div class="bp-form-group">
-                    <label for="bp-art-style">Art style</label>
-                    <select id="bp-art-style" aria-label="Art style">
-                        <option value="epic high-fantasy">Epic high-fantasy</option>
-                        <option value="dark fantasy">Dark fantasy</option>
-                        <option value="classic D&D illustration">Classic D&D illustration</option>
-                        <option value="painterly fantasy">Painterly fantasy</option>
-                        <option value="cinematic fantasy">Cinematic fantasy</option>
-                    </select>
-                </div>
-                <div class="bp-form-group">
-                    <label for="bp-motif">Personal motif (optional) <span class="bp-help-icon" title="A recurring visual theme (e.g. sunburst, holy symbol, dragon) that appears on your gear in generated images—etched into trim, emblems, or details so your look stays consistent." aria-label="Help">?</span></label>
-                    <input type="text" id="bp-motif" placeholder="e.g. sunburst holy symbol">
-                </div>
-                <div class="bp-form-group">
-                    <label for="bp-consistency-prompt">Character consistency prompt (optional)</label>
-                    <textarea id="bp-consistency-prompt" rows="3" placeholder="Paste text that describes your character so generated images stay consistent (e.g. face, hair, build). Used when generating look."></textarea>
-                </div>
-                <div class="bp-form-group bp-reference-group">
-                    <label>Reference portrait (optional)</label>
-                    <div class="bp-reference-row">
-                        <div class="bp-reference-thumb-wrap">
-                            <img id="bp-reference-img" class="bp-reference-img is-hidden" alt="Reference portrait">
-                            <span id="bp-reference-empty" class="bp-reference-empty">None</span>
+                    <section id="bp-xp-log-wrap" class="bp-card bp-xp-log-card is-hidden" aria-labelledby="bp-xp-log-heading">
+                        <div class="bp-card-head">
+                            <h2 id="bp-xp-log-heading">XP log</h2>
+                            <span class="bp-card-head-meta">Total <strong id="bp-xp-total">0</strong></span>
                         </div>
-                        <div class="bp-reference-actions">
-                            <button type="button" id="bp-portrait-trigger" class="btn-secondary" aria-label="Upload reference portrait">Upload reference</button>
-                            <button type="button" id="bp-reference-from-display" class="btn-secondary is-hidden">Use current display portrait</button>
-                            <button type="button" id="bp-reference-clear" class="btn-secondary is-hidden">Remove reference</button>
+                        <ul id="bp-xp-log" class="bp-xp-log"></ul>
+                        <p class="help-text">Newest first. Edit or delete an entry to fix a mistake.</p>
+                    </section>
+                </div>
+            </div>
+
+            <div id="bp-tab-dashboard" class="bp-tab-content">
+                <div class="bp-page-head">
+                    <div>
+                        <h1>Your look</h1>
+                        <p class="help-text">Pick a gear piece, material and intensity for each of your 4 slots. Locked intensities open as you earn XP.</p>
+                    </div>
+                    <button type="button" id="bp-loadout-reset" class="btn-secondary">Reset to defaults</button>
+                </div>
+                <div class="bp-look-columns">
+                    <section class="bp-loadout-section" aria-label="Loadout">
+                        <div id="bp-loadout-grid" class="bp-loadout-grid"></div>
+                        <details class="bp-tier-meanings-details">
+                            <summary>What the intensities mean</summary>
+                            <ul class="bp-tier-meanings-list">
+                                <li><strong>Subtle:</strong> minimal trim, starter detail</li>
+                                <li><strong>Noticeable:</strong> clearer upgrade, more visible trim and texture</li>
+                                <li><strong>Ornate:</strong> layered embellishment, emblem work</li>
+                                <li><strong>Signature:</strong> fully realized matched set, most elaborate</li>
+                            </ul>
+                        </details>
+                    </section>
+
+                    <aside class="bp-card bp-generate-panel" aria-labelledby="bp-gen-heading">
+                        <h2 id="bp-gen-heading">Generate this look</h2>
+                        <div class="bp-gen-latest">
+                            <img id="bp-gen-latest-img" class="bp-gen-latest-img is-hidden" alt="Latest look">
+                            <div id="bp-current-build" class="bp-current-build" aria-label="Current build">
+                                <span class="bp-kicker">Current build</span>
+                                <div id="bp-build-chips" class="bp-build-chips"></div>
+                            </div>
                         </div>
-                    </div>
-                    <p class="help-text">Every look is generated from this image, so the character's face stays the same across adventures. "Set as portrait" on a generated image only changes the display portrait, not this reference. With no reference, the character is generated from scratch.</p>
+                        <div class="bp-generate-controls">
+                            <label class="bp-generate-control">
+                                <span>Quality</span>
+                                <select id="bp-gen-quality" aria-label="Image quality">
+                                    <option value="low">Low</option>
+                                    <option value="medium" selected>Medium</option>
+                                    <option value="high">High</option>
+                                </select>
+                            </label>
+                            <label class="bp-generate-control">
+                                <span>Model</span>
+                                <select id="bp-gen-model" aria-label="Image model">
+                                    <option value="gpt-image-2.6-flare">Flare (drafts)</option>
+                                    <option value="gpt-image-2.6-sunburst">Sunburst (final renders)</option>
+                                </select>
+                            </label>
+                        </div>
+                        <p id="bp-gen-preview-portrait" class="help-text">—</p>
+                        <p id="bp-gen-preview-model" class="bp-gen-preview-model">—</p>
+                        <button type="button" id="bp-gen-generate-look" class="bp-btn-primary bp-btn-block">Generate look</button>
+                        <div id="bp-gen-result-wrap" class="bp-gen-result-wrap bp-gen-result-hidden" aria-live="polite">
+                            <p id="bp-gen-result-status" class="bp-gen-result-status"></p>
+                            <div id="bp-gen-result-image-wrap" class="bp-gen-result-image-wrap"></div>
+                            <div id="bp-gen-result-actions" class="bp-gen-result-actions bp-gen-result-hidden">
+                                <button type="button" id="bp-gen-set-portrait" class="btn-secondary">Set as portrait</button>
+                                <button type="button" id="bp-gen-compare" class="btn-secondary is-hidden">Compare with last adventure</button>
+                            </div>
+                        </div>
+                        <button type="button" id="bp-gen-gallery-link" class="bp-link-btn" data-tab-nav="gallery">Open the gallery</button>
+                        <details class="bp-advanced-prompts">
+                            <summary>Advanced: the prompt</summary>
+                            <textarea id="bp-composed-prompt" rows="8" readonly aria-label="Composed prompt" placeholder="Set up the loadout to see the prompt."></textarea>
+                            <button type="button" id="bp-copy-prompt" class="btn-secondary">Copy</button>
+                        </details>
+                    </aside>
                 </div>
-                <div class="bp-tab-nav">
-                    <button type="button" class="btn-secondary bp-tab-nav-prev" data-tab-nav="xp">Prev</button>
-                    <button type="button" class="btn-secondary bp-tab-nav-next" data-tab-nav="catalog">Next</button>
-                </div>
-            </section>
-        </div>
+            </div>
 
-        <div id="bp-tab-catalog" class="bp-tab-content">
-            <section class="bp-form-section">
-                <h2>Gear catalog</h2>
-                <p class="help-text">This is the <strong>basic</strong> set of gear types. Add more below if you want (e.g. Cape, Hood). Use Loadout to choose which gear and material go in each slot.</p>
-                <div id="bp-catalog-gear-grid" class="bp-catalog-gear-grid"></div>
-                <div class="bp-form-group bp-catalog-add">
-                    <label for="bp-custom-gear-name">Add custom gear type</label>
-                    <div class="bp-gear-custom-row">
-                        <input type="text" id="bp-custom-gear-name" placeholder="Item name (e.g. Cape)" aria-label="Custom gear name">
-                        <input type="text" id="bp-custom-gear-emoji" placeholder="Emoji (optional)" maxlength="2" aria-label="Optional emoji" class="bp-emoji-input">
-                        <button type="button" id="bp-catalog-add-custom" class="btn-secondary">Add</button>
+            <div id="bp-tab-gallery" class="bp-tab-content">
+                <div class="bp-page-head">
+                    <div>
+                        <h1>Gallery</h1>
+                        <p id="bp-gallery-sub" class="help-text">Every generated look, newest first. Nothing is removed unless you delete it.</p>
                     </div>
-                    <div id="bp-custom-gear-list" class="bp-custom-gear-chips"></div>
+                    <button type="button" class="bp-btn-primary" data-tab-nav="dashboard">Generate a new look</button>
                 </div>
-                <div class="bp-tab-nav">
-                    <button type="button" class="btn-secondary bp-tab-nav-prev" data-tab-nav="character">Prev</button>
-                    <button type="button" class="btn-secondary bp-tab-nav-next" data-tab-nav="dashboard">Next</button>
-                </div>
-            </section>
-        </div>
+                <div id="bp-gallery" class="bp-gallery-groups"></div>
+                <p id="bp-gallery-empty" class="help-text is-hidden">No looks yet. Set up the loadout and generate one.</p>
+            </div>
 
-        <div id="bp-tab-settings" class="bp-tab-content">
-            <section class="bp-form-section">
-                <h2>Settings</h2>
-                <div class="bp-form-group">
-                    <label><input type="checkbox" id="bp-sound-toggle"> Play sound on unlock</label>
+            <div id="bp-tab-timeline" class="bp-tab-content">
+                <div class="bp-page-head">
+                    <div>
+                        <h1>Evolution timeline</h1>
+                        <p class="help-text">Every look in order, from the first entry in the XP log to now. Click an image to see it full size.</p>
+                    </div>
                 </div>
-                <div class="bp-form-group">
-                    <button type="button" id="bp-reset-all" class="bp-reset-btn">Reset everything</button>
+                <section class="bp-card">
+                    <div id="bp-timeline-strip" class="bp-timeline-strip is-hidden" aria-label="Looks at a glance"></div>
+                    <ol id="bp-timeline" class="bp-timeline"></ol>
+                    <p id="bp-timeline-empty" class="help-text is-hidden">Log some XP and generate a look to start the timeline.</p>
+                </section>
+            </div>
+
+            <div id="bp-tab-character" class="bp-tab-content">
+                <div class="bp-page-head">
+                    <div>
+                        <h1>Character</h1>
+                        <p class="help-text">Who the looks are generated for. Class is needed before the Look sections open.</p>
+                    </div>
                 </div>
-                <div class="bp-form-group card bp-actions-card">
-                    <h3 class="card-header">Actions</h3>
-                    <button type="button" id="bp-export-json" class="btn-secondary">Export backup (JSON)</button>
-                    <button type="button" id="bp-import-json" class="btn-secondary">Import backup (JSON)</button>
-                    <input type="file" id="bp-import-file" accept="application/json,.json" class="is-hidden" aria-label="Choose backup file">
+                <section class="bp-card bp-form-section">
+                    <div class="bp-form-group">
+                        <label for="bp-char-name">Name</label>
+                        <input type="text" id="bp-char-name" placeholder="Character name">
+                    </div>
+                    <div class="bp-form-group">
+                        <label for="bp-char-class">Class</label>
+                        <input type="text" id="bp-char-class" placeholder="e.g. Cleric">
+                    </div>
+                    <div class="bp-form-group">
+                        <label for="bp-art-style">Art style</label>
+                        <select id="bp-art-style" aria-label="Art style">
+                            <option value="epic high-fantasy">Epic high-fantasy</option>
+                            <option value="dark fantasy">Dark fantasy</option>
+                            <option value="classic D&D illustration">Classic D&D illustration</option>
+                            <option value="painterly fantasy">Painterly fantasy</option>
+                            <option value="cinematic fantasy">Cinematic fantasy</option>
+                        </select>
+                    </div>
+                    <div class="bp-form-group">
+                        <label for="bp-motif">Personal motif (optional) <span class="bp-help-icon" title="A recurring visual theme (e.g. sunburst, holy symbol, dragon) that appears on your gear in generated images—etched into trim, emblems, or details so your look stays consistent." aria-label="Help">?</span></label>
+                        <input type="text" id="bp-motif" placeholder="e.g. sunburst holy symbol">
+                    </div>
+                    <div class="bp-form-group">
+                        <label for="bp-consistency-prompt">Character consistency prompt (optional)</label>
+                        <textarea id="bp-consistency-prompt" rows="3" placeholder="Paste text that describes your character so generated images stay consistent (e.g. face, hair, build). Used when generating look."></textarea>
+                    </div>
+                    <div class="bp-form-group bp-reference-group">
+                        <label>Reference portrait (optional)</label>
+                        <div class="bp-reference-row">
+                            <div class="bp-reference-thumb-wrap">
+                                <img id="bp-reference-img" class="bp-reference-img is-hidden" alt="Reference portrait">
+                                <span id="bp-reference-empty" class="bp-reference-empty">None</span>
+                            </div>
+                            <div class="bp-reference-actions">
+                                <button type="button" id="bp-portrait-trigger" class="btn-secondary" aria-label="Upload reference portrait">Upload reference</button>
+                                <button type="button" id="bp-reference-from-display" class="btn-secondary is-hidden">Use current display portrait</button>
+                                <button type="button" id="bp-reference-clear" class="btn-secondary is-hidden">Remove reference</button>
+                            </div>
+                        </div>
+                        <p class="help-text">Every look is generated from this image, so the character's face stays the same across adventures. "Set as portrait" on a generated image only changes the display portrait, not this reference. With no reference, the character is generated from scratch.</p>
+                    </div>
+                </section>
+            </div>
+
+            <div id="bp-tab-catalog" class="bp-tab-content">
+                <div class="bp-page-head">
+                    <div>
+                        <h1>Gear catalog</h1>
+                        <p class="help-text">The <strong>basic</strong> set of gear types. Add more below if you want (e.g. Cape, Hood). Use Loadout to choose which gear and material go in each slot.</p>
+                    </div>
+                </div>
+                <section class="bp-card bp-form-section">
+                    <div id="bp-catalog-gear-grid" class="bp-catalog-gear-grid"></div>
+                    <div class="bp-form-group bp-catalog-add">
+                        <label for="bp-custom-gear-name">Add custom gear type</label>
+                        <div class="bp-gear-custom-row">
+                            <input type="text" id="bp-custom-gear-name" placeholder="Item name (e.g. Cape)" aria-label="Custom gear name">
+                            <input type="text" id="bp-custom-gear-emoji" placeholder="Emoji (optional)" maxlength="2" aria-label="Optional emoji" class="bp-emoji-input">
+                            <button type="button" id="bp-catalog-add-custom" class="btn-secondary">Add</button>
+                        </div>
+                        <div id="bp-custom-gear-list" class="bp-custom-gear-chips"></div>
+                    </div>
+                </section>
+            </div>
+
+            <div id="bp-tab-settings" class="bp-tab-content">
+                <div class="bp-page-head">
+                    <div>
+                        <h1>Settings &amp; backup</h1>
+                    </div>
+                </div>
+                <section class="bp-card bp-form-section">
+                    <h2>Backup</h2>
                     <p class="help-text">The backup holds the character, XP log, loadout and gallery. Your data only lives in this browser, so export one now and then. Importing replaces what's here now.</p>
-                </div>
-            </section>
-        </div>
-
-        <div id="bp-tab-generate" class="bp-tab-content">
-            <div class="bp-form-section bp-generate-api-row">
-                <h2>Generate with OpenAI</h2>
-                <p class="help-text">Quality and model affect cost. Default: medium, gpt-image-2.6-flare. Use gpt-image-2.6-sunburst for best quality (final renders).</p>
-                <div class="bp-generate-controls">
-                    <label class="bp-generate-control">
-                        <span>Quality</span>
-                        <select id="bp-gen-quality" aria-label="Image quality">
-                            <option value="low">Low</option>
-                            <option value="medium" selected>Medium</option>
-                            <option value="high">High</option>
-                        </select>
-                    </label>
-                    <label class="bp-generate-control">
-                        <span>Model</span>
-                        <select id="bp-gen-model" aria-label="Image model">
-                            <option value="gpt-image-2.6-flare">gpt-image-2.6-flare</option>
-                            <option value="gpt-image-2.6-sunburst">gpt-image-2.6-sunburst (final renders)</option>
-                        </select>
-                    </label>
-                </div>
-                <div id="bp-current-build" class="bp-current-build" aria-label="Current build summary">
-                    <span class="bp-build-label">Current build:</span>
-                    <div id="bp-build-chips" class="bp-build-chips"></div>
-                </div>
-                <button type="button" id="bp-gen-generate-look" class="bp-generate-btn">Generate look</button>
-                <div id="bp-gen-preview" class="bp-gen-preview">
-                    <p class="bp-gen-preview-portrait" id="bp-gen-preview-portrait">—</p>
-                    <p class="bp-gen-preview-model" id="bp-gen-preview-model">—</p>
-                </div>
+                    <div class="bp-button-row">
+                        <button type="button" id="bp-export-json" class="btn-secondary">Export backup (JSON)</button>
+                        <button type="button" id="bp-import-json" class="btn-secondary">Import backup (JSON)</button>
+                    </div>
+                    <input type="file" id="bp-import-file" accept="application/json,.json" class="is-hidden" aria-label="Choose backup file">
+                </section>
+                <section class="bp-card bp-form-section">
+                    <h2>Preferences</h2>
+                    <div class="bp-form-group">
+                        <label class="bp-check"><input type="checkbox" id="bp-sound-toggle"> Play sound on unlock</label>
+                    </div>
+                </section>
+                <section class="bp-card bp-form-section bp-danger-card">
+                    <h2>Reset</h2>
+                    <p class="help-text">Clears the character, XP log, loadout and gallery from this browser. Export a backup first.</p>
+                    <button type="button" id="bp-reset-all" class="bp-reset-btn">Reset everything</button>
+                </section>
             </div>
-            <div id="bp-gen-result-wrap" class="bp-gen-result-wrap bp-gen-result-hidden" aria-live="polite">
-                <p id="bp-gen-result-status" class="bp-gen-result-status"></p>
-                <div id="bp-gen-result-image-wrap" class="bp-gen-result-image-wrap"></div>
-                <div id="bp-gen-result-actions" class="bp-gen-result-actions bp-gen-result-hidden">
-                    <button type="button" id="bp-gen-set-portrait" class="btn-secondary">Set as portrait</button>
-                    <button type="button" id="bp-gen-compare" class="btn-secondary is-hidden">Compare with last adventure</button>
-                </div>
-            </div>
-            <details class="bp-advanced-prompts">
-                <summary>Advanced</summary>
-                <div class="bp-form-group">
-                    <label>Composed prompt</label>
-                    <textarea id="bp-composed-prompt" rows="8" readonly placeholder="Select tiers and generate to see prompt."></textarea>
-                    <button type="button" id="bp-copy-prompt" class="btn-secondary">Copy</button>
-                </div>
-            </details>
-            <section class="bp-form-section">
-                <h2>Gallery</h2>
-                <p class="help-text">Every generated look is saved here, labeled with its date and level. Nothing is removed unless you delete it.</p>
-                <div class="bp-gallery-grid" id="bp-gallery"></div>
-            </section>
-            <div class="bp-tab-nav">
-                <button type="button" class="btn-secondary bp-tab-nav-prev" data-tab-nav="dashboard">Prev</button>
-                <button type="button" class="btn-secondary bp-tab-nav-next" data-tab-nav="timeline">Next</button>
-            </div>
-        </div>
-
-        <div id="bp-tab-timeline" class="bp-tab-content">
-            <section class="bp-form-section">
-                <h2>Evolution timeline</h2>
-                <p class="help-text">Every look in order, from the first entry in the XP log to now. Click an image to see it full size.</p>
-                <div id="bp-timeline-strip" class="bp-timeline-strip is-hidden" aria-label="Looks at a glance"></div>
-                <ol id="bp-timeline" class="bp-timeline"></ol>
-                <p id="bp-timeline-empty" class="help-text is-hidden">Log some XP and generate a look to start the timeline.</p>
-                <div class="bp-tab-nav">
-                    <button type="button" class="btn-secondary bp-tab-nav-prev" data-tab-nav="generate">Prev</button>
-                </div>
-            </section>
-        </div>
+        </main>
 
         <div id="bp-unlock-reveal" class="bp-reveal" role="dialog" aria-modal="true" aria-labelledby="bp-reveal-title" aria-hidden="true">
             <div class="bp-reveal-backdrop"></div>
