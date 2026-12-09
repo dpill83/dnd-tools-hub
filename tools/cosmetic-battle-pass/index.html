@@ -153,9 +153,13 @@
                     </section>
 
                     <aside class="bp-card bp-generate-panel" aria-labelledby="bp-gen-heading">
-                        <h2 id="bp-gen-heading">Generate this look</h2>
-                        <div class="bp-gen-latest">
-                            <img id="bp-gen-latest-img" class="bp-gen-latest-img is-hidden" alt="Latest look">
+                        <h2 id="bp-gen-heading">Generate a new look</h2>
+                        <div class="bp-gen-inputs">
+                            <div class="bp-gen-reference">
+                                <span class="bp-kicker">Reference portrait</span>
+                                <img id="bp-gen-reference-img" class="bp-gen-reference-img is-hidden" alt="Reference portrait used for generation">
+                                <p id="bp-gen-preview-portrait" class="help-text" hidden>Generating from scratch</p>
+                            </div>
                             <div id="bp-current-build" class="bp-current-build" aria-label="Current build">
                                 <span class="bp-kicker">Current build</span>
                                 <div id="bp-build-chips" class="bp-build-chips"></div>
@@ -178,7 +182,6 @@
                                 </select>
                             </label>
                         </div>
-                        <p id="bp-gen-preview-portrait" class="help-text">—</p>
                         <p id="bp-gen-preview-model" class="bp-gen-preview-model">—</p>
                         <button type="button" id="bp-gen-generate-look" class="bp-btn-primary bp-btn-block">Generate look</button>
                         <div id="bp-gen-result-wrap" class="bp-gen-result-wrap bp-gen-result-hidden" aria-live="polite">

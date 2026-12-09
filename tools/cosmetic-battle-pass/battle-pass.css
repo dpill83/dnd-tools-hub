@@ -1280,8 +1280,10 @@ body.bp-body { margin: 0; padding: 0; max-width: none; background: var(--bp-page
     gap: 14px;
 }
 .bp-generate-panel h2 { margin: 0; }
-.bp-gen-latest { display: flex; gap: 14px; align-items: flex-start; }
-.bp-gen-latest-img { width: 92px; height: 138px; flex: 0 0 92px; object-fit: cover; object-position: 50% 15%; border-radius: 8px; border: 1px solid var(--bp-line); cursor: pointer; }
+.bp-gen-inputs { display: flex; gap: 14px; align-items: flex-start; }
+.bp-gen-reference { flex: 0 0 108px; min-width: 0; }
+.bp-gen-reference .help-text { margin: 4px 0 0; }
+.bp-gen-reference-img { display: block; width: 92px; height: 138px; margin-top: 4px; object-fit: cover; object-position: 50% 15%; border-radius: 8px; border: 1px solid var(--bp-line); }
 .bp-generate-panel .bp-current-build { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; background: none; border: 0; min-width: 0; }
 .bp-generate-panel .bp-build-chips { display: flex; flex-direction: column; gap: 4px; }
 .bp-generate-panel .bp-build-chip { font-size: 14px; color: var(--bp-ink-2); background: none; border: 0; padding: 0; border-radius: 0; }
