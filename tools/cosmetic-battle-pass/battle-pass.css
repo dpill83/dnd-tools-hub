@@ -1330,6 +1330,17 @@ body.bp-body { margin: 0; padding: 0; max-width: none; background: var(--bp-page
 .bp-danger-card { border-color: color-mix(in srgb, var(--error, #dc3545) 35%, var(--bp-line)); }
 .bp-danger-card .bp-reset-btn { margin-top: 12px; }
 
+/* Art style help (Character) */
+.bp-art-style-desc { margin: 8px 0 0; font-size: 14px; color: var(--bp-ink-2); }
+.bp-art-style-all { margin-top: 8px; font-size: 14px; }
+.bp-art-style-all summary { cursor: pointer; font-weight: 600; color: var(--bp-gold); }
+.bp-art-style-list { margin: 10px 0; display: grid; gap: 2px 0; }
+.bp-art-style-list dt { font-weight: 600; color: var(--bp-ink); margin-top: 8px; }
+.bp-art-style-list dt:first-child { margin-top: 0; }
+.bp-art-style-list dd { margin: 0; color: var(--bp-ink-3); }
+.bp-art-style-list .is-current { color: var(--bp-gold); }
+.bp-art-style-list dd.is-current { color: var(--bp-ink-2); }
+
 /* --- Narrow screens: the sidebar becomes a bar with a scrolling row of sections --- */
 @media (max-width: 900px) {
     .bp-app { flex-direction: column; align-items: stretch; }
