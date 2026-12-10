@@ -1283,6 +1283,35 @@
 
     const ART_STYLE_OPTIONS = ['epic high-fantasy', 'dark fantasy', 'classic D&D illustration', 'painterly fantasy', 'cinematic fantasy'];
 
+    /** What each art style tends to look like, shown under the Art style menu. */
+    const ART_STYLE_INFO = {
+        'epic high-fantasy': { label: 'Epic high-fantasy', text: 'Bright, heroic and polished. Saturated colour, shining metal and glowing magic, like a fantasy book cover.' },
+        'dark fantasy': { label: 'Dark fantasy', text: 'Moody and gritty. Low light, deep shadows, muted colours and worn, weathered gear.' },
+        'classic D&D illustration': { label: 'Classic D&D illustration', text: 'Like art in the rulebooks. Clean linework, clear detail and a hand-drawn feel.' },
+        'painterly fantasy': { label: 'Painterly fantasy', text: 'Looks like an oil painting. Soft, visible brushstrokes and warm, blended colour.' },
+        'cinematic fantasy': { label: 'Cinematic fantasy', text: 'Like a still from a fantasy film. Realistic textures, dramatic lighting and depth.' }
+    };
+
+    function renderArtStyleHelp() {
+        const current = (state.character && state.character.artStyle) || 'epic high-fantasy';
+        const desc = document.getElementById('bp-art-style-desc');
+        if (desc) desc.textContent = (ART_STYLE_INFO[current] || {}).text || '';
+        const list = document.getElementById('bp-art-style-list');
+        if (list && !list.childElementCount) {
+            ART_STYLE_OPTIONS.forEach(value => {
+                const dt = document.createElement('dt');
+                dt.textContent = ART_STYLE_INFO[value].label;
+                dt.setAttribute('data-style', value);
+                const dd = document.createElement('dd');
+                dd.textContent = ART_STYLE_INFO[value].text;
+                dd.setAttribute('data-style', value);
+                list.appendChild(dt);
+                list.appendChild(dd);
+            });
+        }
+        if (list) list.querySelectorAll('[data-style]').forEach(el => el.classList.toggle('is-current', el.getAttribute('data-style') === current));
+    }
+
     function bindCharacterForm() {
         const ids = ['bp-char-name', 'bp-char-class', 'bp-art-style', 'bp-motif'];
         ids.forEach(id => {
@@ -1303,8 +1332,10 @@
                 saveState();
                 renderCharacterCard();
                 updateTabsForXp();
+                if (stateKey === 'artStyle') renderArtStyleHelp();
             });
         });
+        renderArtStyleHelp();
         const consistencyEl = document.getElementById('bp-consistency-prompt');
         if (consistencyEl) {
             consistencyEl.value = state.character.consistencyPrompt || '';

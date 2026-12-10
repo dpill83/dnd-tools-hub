@@ -246,13 +246,19 @@
                     </div>
                     <div class="bp-form-group">
                         <label for="bp-art-style">Art style</label>
-                        <select id="bp-art-style" aria-label="Art style">
+                        <select id="bp-art-style" aria-describedby="bp-art-style-desc">
                             <option value="epic high-fantasy">Epic high-fantasy</option>
                             <option value="dark fantasy">Dark fantasy</option>
                             <option value="classic D&D illustration">Classic D&D illustration</option>
                             <option value="painterly fantasy">Painterly fantasy</option>
                             <option value="cinematic fantasy">Cinematic fantasy</option>
                         </select>
+                        <p id="bp-art-style-desc" class="bp-art-style-desc" aria-live="polite"></p>
+                        <details class="bp-art-style-all">
+                            <summary>Compare all styles</summary>
+                            <dl id="bp-art-style-list" class="bp-art-style-list"></dl>
+                            <p class="help-text">With a reference portrait, the look comes mostly from that image, so pick the style closest to it. Without one, the style decides how the character is drawn.</p>
+                        </details>
                     </div>
                     <div class="bp-form-group">
                         <label for="bp-motif">Personal motif (optional) <span class="bp-help-icon" title="A recurring visual theme (e.g. sunburst, holy symbol, dragon) that appears on your gear in generated images—etched into trim, emblems, or details so your look stays consistent." aria-label="Help">?</span></label>
