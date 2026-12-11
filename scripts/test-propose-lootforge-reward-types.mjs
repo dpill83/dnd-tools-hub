@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   proposeFromItems, proposeRewardType, proposalsToCsv, sampleHighConfidence,
@@ -31,6 +32,7 @@ test('potion, scroll, oil, dust, philter, elixir and ammunition are consumable',
     [item({ name: 'Philter of Love', category: 'Wondrous Item' }), 'consumable: name is a philter'],
     [item({ name: 'Elixir of Health', category: 'Wondrous Item' }), 'consumable: name is an elixir'],
     [item({ name: 'Arrow of Anchoring', category: 'Weapon', rarity: 'Uncommon' }), 'consumable: name is ammunition'],
+    [item({ name: 'Blowgun Needles, +1', category: 'Weapon' }), 'consumable: name is ammunition'],
     [item({ name: '1d20 Ammunition +2', category: 'Weapon' }), 'consumable: name is ammunition'],
   ];
   for (const [row, reason] of cases) {
@@ -42,28 +44,28 @@ test('potion, scroll, oil, dust, philter, elixir and ammunition are consumable',
   }
 });
 
-test('single use, consumed, dose spent and destroyed wording are consumable', () => {
-  const cases = [
-    ['This vial is single use and the effect happens immediately.', 'consumable: description says single use'],
-    ['The bead is consumed when it dissolves on your tongue and feeds you.', 'consumable: description says consumed'],
-    ['Drink it as a bonus action and the dose is spent at once.', 'consumable: description says the dose is spent'],
-    ['Once used, the item is destroyed in a flash of light and ash.', 'consumable: description says once used, the item is destroyed'],
-  ];
-  for (const [description, reason] of cases) {
-    const result = proposal({ name: 'Bead of Nourishment', description });
-    assert.equal(result['proposed rewardType'], 'consumable');
-    assert.equal(result.confidence, 'high');
-    assert.equal(result.reason, reason);
+test('consumption and destruction wording needs review when the subject is uncertain', () => {
+  for (const description of [
+    'This vial is single use and the effect happens immediately.',
+    'The bead is consumed when it dissolves on your tongue and feeds you.',
+    'Drink it as a bonus action and the dose is spent at once.',
+    'Once used, the item is destroyed in a flash of light and ash.',
+    'The flask pours water all day and the contents are not consumed.',
+    'You may cast the spell without it being consumed by the spell.',
+    'The bowl produces a potion that is consumed to gain its benefit.',
+    'The bead explodes on impact and is destroyed after use.',
+    'The candle is destroyed after burning for four hours.',
+  ]) {
+    const result = proposal({ description });
+    assert.equal(result['proposed rewardType'], 'needs review', description);
+    assert.match(result.flag, /consumption-or-destruction/);
   }
 });
 
-test('not consumed does not count as a consumable rule', () => {
-  const result = proposal({
-    name: 'Everful Flask',
-    description: 'The flask pours water all day and the contents are not consumed.',
-  });
-  assert.equal(result['proposed rewardType'], 'permanent');
-  assert.equal(result.reason, 'permanent: wondrous item with no consumption wording');
+test('legacy properties can prevent a confident permanent proposal', () => {
+  const result = proposal({ name: 'Countdown Cutlass', properties: ['The cutlass is consumed and cannot be remade.'] });
+  assert.equal(result['proposed rewardType'], 'needs review');
+  assert.match(result.flag, /consumption-or-destruction/);
 });
 
 test('ring, rod, staff, wand, armor, magic weapon and plain wondrous item are permanent', () => {
@@ -213,4 +215,14 @@ test('the same items always produce the same sample', () => {
   ]);
   assert.deepEqual(sampleHighConfidence(rows, 3, 20261205), sampleHighConfidence(rows, 3, 20261205));
   assert.equal(new Set(sampleHighConfidence(rows, 3, 20261205).map((row) => row.confidence)).size, 1);
+});
+
+test('catalog review regressions are never confident permanent or consumable proposals', () => {
+  const doc = JSON.parse(readFileSync(new URL('../tools/loot-box-tests/loot-table.json', import.meta.url), 'utf8'));
+  const items = Array.isArray(doc) ? doc : doc.items;
+  for (const id of [1013, 1346, 874, 792, 863]) {
+    const source = items.find((row) => row.id === id);
+    assert.ok(source, 'catalog fixture ' + id);
+    assert.equal(proposeRewardType(source)['proposed rewardType'], 'needs review', source.name);
+  }
 });

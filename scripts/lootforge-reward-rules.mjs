@@ -17,12 +17,13 @@ const CLASSIFIED = new Set(['permanent', 'consumable', 'nonmagical']);
 const MAGIC_RARITY = new Set(['Common', 'Uncommon', 'Rare', 'Very Rare', 'Legendary']);
 const CONTAINER = /\b(cases?|tubes?|box(?:es)?|bags?|chambers?|wraps?|stands?|holders?|pouches?|belts?)\b/i;
 const MAGIC_EFFECT = /\b(magical|magic|enchanted|enchantment|attunement|cursed|curse|charges?|spells?)\b/i;
-const CONSUMPTION = [
-  ['single use', /\bsingle[- ]use\b/i],
-  ['consumed', /(?<!\bnot\s)(?<!\bnever\s)(?<!\bwithout being\s)\bconsumed\b/i],
-  ['the dose is spent', /\bdose is spent\b/i],
-  ['once used, the item is destroyed', /\bonce used,?\s+the item is destroyed\b/i],
-];
+// A reference to consumption is not proof that this object is expended.
+// Reusable containers, negations, and destruction conditions need human review.
+const DEPLETION = /\bsingle[- ]use\b|\bconsum(?:e[ds]?|ing|ption)\b|\bdose is spent\b|\bdestroy(?:ed|s)?\b|\bexplod(?:e[sd]?|ing)\b|\bused up\b|\bno longer magical\b/i;
+
+function mechanicalText(item) {
+  return [item.description, item.rulesText, item.properties].map(asText).join('\n');
+}
 
 const asText = (value) => {
   if (typeof value === 'string') return value;
@@ -103,12 +104,8 @@ function matchConsumable(item) {
   }
   if (named(item, /\bphilt(?:er|re)s?\b/i)) return 'consumable: name is a philter';
   if (named(item, /\belixirs?\b/i)) return 'consumable: name is an elixir';
-  if (categoryIs(item, 'weapon') && named(item, /\b(arrows?|bolts?|bullets?|ammunition)\b/i) && !/\b(shields?|magnets?|catching)\b/i.test(name)) {
+  if (categoryIs(item, 'weapon') && named(item, /\b(arrows?|bolts?|bullets?|blowgun needles?|ammunition)\b/i) && !/\b(shields?|magnets?|catching)\b/i.test(name)) {
     return 'consumable: name is ammunition';
-  }
-  const body = asText(item.description) + '\n' + asText(item.rulesText);
-  for (const [label, pattern] of CONSUMPTION) {
-    if (pattern.test(body)) return 'consumable: description says ' + label;
   }
   return null;
 }
@@ -152,6 +149,7 @@ function matchNonmagical(item) {
 function decide(item) {
   const flags = collectFlags(item);
   const consumable = matchConsumable(item);
+  if (!consumable && DEPLETION.test(mechanicalText(item))) flags.push('consumption-or-destruction');
   const permanent = consumable ? null : matchPermanent(item);
   // A named oil, scroll or other consumable can be filed under gear. Rarity still conflicts.
   let nonmagical = matchNonmagical(item);

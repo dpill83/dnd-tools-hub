@@ -95,11 +95,11 @@ function writeProposalFiles(doc, inputPath) {
     rows,
     saveReady: saveReadyCount(doc.items, rows),
     sample: sampleHighConfidence(rows),
-    sourceLabel: inputPath,
+    sourceLabel: basename(inputPath),
     itemCount: doc.items.length,
     csvPath,
   };
-  const summary = formatSummary(report) + '\n\n' + formatSample(report.sample) + '\n';
+  const summary = formatSummary({ ...report, csvPath: basename(csvPath) }) + '\n\n' + formatSample(report.sample) + '\n';
   writeFileSync(csvPath, proposalsToCsv(rows));
   writeFileSync(summaryPath, summary);
   return summary;
