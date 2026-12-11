@@ -1,0 +1,48 @@
+LootForge reward-type proposals
+Source                      loot-export-2026-12-05.json
+Items in export             3251
+Skipped archived            0
+Skipped already classified  20
+Proposal rows               3231
+Proposed type
+  needs review              1374
+  permanent                 1130
+  consumable                170
+  nonmagical                557
+Confidence
+  high                      1857
+  medium                    599
+  low                       775
+Flagged                     834
+Needs review                1374
+Magic proposals save-ready  0 of 1300
+nonmagical is a real LootForge reward type. It is never an eligible reward.
+CSV
+loot-export-2026-12-05-reward-proposals.csv
+
+High-confidence sample (25 rows)
+2986 | nonmagical | Warhorse | nonmagical: plain gear with no magical effect described
+3932 | permanent | Rod of Security | permanent: category is rod
+2952 | permanent | Spiked Armor | permanent: category is armor
+2316 | consumable | Wildfire Arrow | consumable: name is ammunition
+3108 | permanent | Lantern of Revealing | permanent: wondrous item with no consumption wording
+1772 | permanent | Hushed Ring | permanent: category is ring
+513 | nonmagical | Sardonyx | nonmagical: plain gear with no magical effect described
+3622 | permanent | Ring of Acid Resistance | permanent: category is ring
+2780 | nonmagical | Healer's Kit | nonmagical: plain gear with no magical effect described
+3672 | permanent | Sling, +2 | permanent: weapon with a magical bonus
+307 | nonmagical | Demon's Vale Wine | nonmagical: rarity is mundane
+277 | nonmagical | Cloak of Griffon Feathers | nonmagical: plain gear with no magical effect described
+3945 | permanent | Spear, +3 | permanent: weapon with a magical bonus
+1131 | permanent | Dead Sun Lamp | permanent: wondrous item with no consumption wording
+369 | nonmagical | Gold Circlet | nonmagical: plain gear with no magical effect described
+615 | nonmagical | Wooden Wind Chimes | nonmagical: rarity is mundane
+1597 | permanent | Stalwart Staff | permanent: category is staff
+944 | permanent | Immovable Rod | permanent: category is rod
+2678 | nonmagical | Barrel | nonmagical: plain gear with no magical effect described
+2201 | permanent | Sharkrazor Mantle | permanent: wondrous item with no consumption wording
+108 | nonmagical | Holy Book of Pelor | nonmagical: rarity is mundane
+2667 | nonmagical | Alchemist's Supplies | nonmagical: plain gear with no magical effect described
+1626 | permanent | Angler's Armor | permanent: category is armor
+1681 | permanent | Couatl Herald’s Guard | permanent: category is armor
+3924 | permanent | Rifle, Automatic, +3 | permanent: weapon with a magical bonus

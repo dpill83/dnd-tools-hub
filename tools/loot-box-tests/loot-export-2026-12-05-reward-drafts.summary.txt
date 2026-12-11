@@ -1,0 +1,8 @@
+LootForge reward-field pilot
+Drafts                     40
+Permanent                  20
+Consumable                 20
+Rows with a check note     34
+Would pass a save          40 of 40
+CSV
+loot-export-2026-12-05-reward-drafts.csv
