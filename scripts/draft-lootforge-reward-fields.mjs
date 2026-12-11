@@ -78,7 +78,7 @@ function main() {
   const csvPath = join(dirname(proposalsPath), basename(proposalsPath).replace(/-reward-proposals\.csv$/i, '') + '-reward-drafts.csv');
   const summaryPath = csvPath.replace(/\.csv$/i, '.summary.txt');
   if (resolve(csvPath) === exportPath || resolve(csvPath) === proposalsPath) throw new Error('Refusing to overwrite an input');
-  const summary = report(drafts, review, csvPath);
+  const summary = report(drafts, review, basename(csvPath));
   writeFileSync(csvPath, toCsv(drafts));
   writeFileSync(summaryPath, summary);
   console.log(summary);

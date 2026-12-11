@@ -176,3 +176,34 @@ test('the apply plan updates only unclassified drafts and keeps every id', () =>
   assert.equal(allowed.body.by_tier['2'][0], 4);
   assert.equal(allowed.eligibleAfter, allowed.eligibleBefore + 1);
 });
+
+test('structured attunement and prerequisites survive drafting and save validation', () => {
+  for (const attunement of [{ required: true }, { required: true, prerequisite: 'a wizard' }, { required: false }]) {
+    const source = item({ name: 'Ring of Jumping', category: 'Ring', attunement });
+    const draft = draftRewardFields(source, 'permanent');
+    assert.deepEqual(draft.attunement, attunement);
+    assert.equal(reviewDrafts([source], [{ ...draft, id: source.id, name: source.name }]).pass, 1);
+    assert.doesNotMatch(draft.check, /disagree/);
+  }
+});
+
+test('attunement conflicts preserve structured data and require review', () => {
+  for (const fields of [
+    { attunement: { required: true, prerequisite: 'a wizard' }, description: 'This ring does not require attunement and gives you a climbing speed.' },
+    { attunement: { required: false }, requirements: 'requires attunement by a wizard' },
+    { attunement: { required: true, prerequisite: 'a wizard' }, requirements: 'requires attunement by a cleric' },
+  ]) {
+    const draft = draftRewardFields(item(fields), 'permanent');
+    assert.deepEqual(draft.attunement, fields.attunement);
+    assert.match(draft.check, /disagree; draft preserves structured attunement/);
+  }
+  const legacy = draftRewardFields(item({ requirement: 'requires attunement by a wizard' }), 'permanent');
+  assert.deepEqual(legacy.attunement, { required: true, prerequisite: 'wizard' });
+});
+
+test('excluded pilot IDs do not consume the selection quota', () => {
+  const excluded = item({ id: 3064, name: 'Dust of Sneezing and Choking' });
+  const replacement = item({ id: 4000, name: 'Potion of Climbing' });
+  const drafts = buildPilotDrafts([proposal(excluded), proposal(replacement)], [excluded, replacement], { perType: 1 });
+  assert.deepEqual(drafts.map((draft) => draft.id), [4000]);
+});

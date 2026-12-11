@@ -9,7 +9,6 @@ const ATTUNEMENT_IN_TEXT = /(?<!\bnot\s)(?<!\bno\s)\brequires?\s+attunement\b(?:
 const RULE_SENTENCE = /\b(you|your|bonus|damage|armor class|\bac\b|hit points?|saving throws?|advantage|disadvantage|actions?|resistance|immunity|spells?|hours?|minutes?|pounds?|attacks?|regains?|casts?|\d+d\d|\+\s*\d|feet|foot|-foot|conditions?|invisible|perception|stealth)\b/i;
 const FLAVOR_SENTENCE = /\b(unguent|glimmers?|effervescent|rose-hued|thick and heavy|lined with|appears to be|resembles|crystal lenses|flows quickly|liquid glimmers|easy-to-miss bubble|looks empty but feels|agitating this potion|transparent liquid has floating)\b/i;
 const OMIT_FROM_PILOT = new Set([3035, 3064]);
-const REWARD_TYPE_OVERRIDE = new Map([[3041, 'consumable']]);
 const FORM_OVERRIDE = new Map([[1477, 'A small glass vial']]);
 const NOT_A_PERSON = new Set('giant giants healer healers druid druids wizard wizards witch witches dragon dragons devil devils hero heroes adventurer adventurers owl naga companion diviner herbalist seer orator performer vigilante charlatan locksmith bartender dwarf dwarven elf elven fowl shark sharks'.split(' '));
 const PILOT_RARITY = new Set(['Common', 'Uncommon', 'Rare']);
@@ -64,7 +63,10 @@ function cleanPrerequisite(value) {
 
 export function parseAttunement(item) {
   const fromDescription = attunementMention(item.description);
-  const fromRequirements = attunementMention(item.requirements);
+  const fromRequirements = attunementMention(item.requirements ?? item.requirement);
+  const structured = typeof item.attunement?.required === 'boolean'
+    ? { required: item.attunement.required, ...(item.attunement.prerequisite !== undefined
+      ? { prerequisite: item.attunement.prerequisite } : {}) } : null;
   const notes = [];
   let chosen = fromDescription || fromRequirements || { required: false };
   if (fromDescription && fromRequirements && (fromDescription.required !== fromRequirements.required
@@ -74,7 +76,16 @@ export function parseAttunement(item) {
   } else if (!fromDescription && fromRequirements?.required) {
     notes.push('attunement is on the stored requirements, not in the description');
   }
-  if (/\brequires?\s+attunement\s+by\b/i.test(asText(item.description) + '\n' + asText(item.requirements)) && !chosen.prerequisite) {
+  if (structured) {
+    for (const [label, textual] of [['description', fromDescription], ['requirements', fromRequirements]]) {
+      if (textual && (textual.required !== structured.required
+        || (textual.prerequisite || '') !== (structured.prerequisite || ''))) {
+        notes.push('structured attunement and ' + label + ' disagree; draft preserves structured attunement');
+      }
+    }
+    chosen = structured;
+  }
+  if (/\brequires?\s+attunement\s+by\b/i.test(asText(item.description) + '\n' + asText(item.requirements ?? item.requirement)) && !chosen.prerequisite) {
     notes.push('an attunement prerequisite is mentioned but could not be parsed');
   }
   const attunement = { required: Boolean(chosen.required) };
@@ -134,7 +145,7 @@ function bucketFor(item, rewardType) {
   }
   if (item.category === 'Ring' && /^ring of\b/i.test(name)) return 'ring';
   if (item.category === 'Armor' && /\+\s*[1-3]\b/.test(name)) return 'armor';
-  if (item.category === 'Weapon' && /\+\s*[1-3]\b/.test(name) && !/\b(arrows?|bolts?|bullets?|ammunition)\b/i.test(name)) return 'weapon';
+  if (item.category === 'Weapon' && /\+\s*[1-3]\b/.test(name) && !/\b(arrows?|bolts?|bullets?|needles?|ammunition)\b/i.test(name)) return 'weapon';
   if (/^(?:cloak|boots|gloves|gauntlets|amulet|helm|hat|headband|eyes|goggles|bag|belt|bracers|pearl|cape|circlet) of\b/i.test(name)) return 'worn';
   if (/^(?:wand|rod|staff) of\b/i.test(name) || /^immovable rod$/i.test(name)) return 'implement';
   return null;
@@ -180,7 +191,7 @@ export function selectPilotItems(proposals, items, { perType = 20 } = {}) {
     if (row.confidence !== 'high' || row.flag) continue;
     if (!PILOT_RARITY.has(row.rarity)) continue;
     const item = byId.get(String(row.id));
-    if (!item || item.archived === true) continue;
+    if (!item || item.archived === true || OMIT_FROM_PILOT.has(item.id)) continue;
     if (item.category === 'Armor' && !/\+\s*[1-3]\b/.test(item.name)) continue;
     if (suggestsUniqueOrSentient(item.name) || nameRejected(item) || !usableRules(item)) continue;
     const bucket = bucketFor(item, rewardType);
@@ -205,9 +216,8 @@ function scaleQuota(quotas, perType) {
 
 export function buildPilotDrafts(proposals, items, options) {
   return selectPilotItems(proposals, items, options)
-    .filter(({ item }) => !OMIT_FROM_PILOT.has(item.id))
     .map(({ item, rewardType }) => {
-    const chosenType = REWARD_TYPE_OVERRIDE.get(item.id) ?? rewardType;
+    const chosenType = rewardType;
     const draft = draftRewardFields(item, chosenType);
     return {
       id: item.id,
