@@ -3294,6 +3294,18 @@ $(function () {
         SavedData.RetrieveFromLocalStorage();
 
         Populate();
+
+        // A monster handed over in the link (for example from TableForge) replaces the saved one.
+        // Drop it from the address so a reload keeps later edits instead of reopening the original.
+        try {
+            var handedOver = StatblockHandoff.monsterText(window.location.hash);
+            if (handedOver !== null) {
+                history.replaceState(null, "", window.location.pathname + window.location.search);
+                SavedData.LoadFromText(handedOver);
+            }
+        } catch (e) {
+            window.alert("Could not open the linked monster: " + (e.message || e));
+        }
     });
 
     FormFunctions.ShowHideFormatHelper();
