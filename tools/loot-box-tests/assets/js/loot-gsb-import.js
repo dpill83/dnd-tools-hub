@@ -379,18 +379,25 @@
     return String(item.description).trim();
   }
 
+  /** Show identical legacy text once, even when line endings differ. */
+  function itemRulesText(item) {
+    var rules = typeof item?.rulesText === 'string' ? item.rulesText.trim() : '';
+    var description = itemDescriptionText(item);
+    return rules.replace(/\r\n?/g, '\n') === description.replace(/\r\n?/g, '\n') ? '' : rules;
+  }
+
   /** Properties as display text (arrays joined with newlines); empty when missing. */
   function itemPropertiesText(item) {
     if (!item) return '';
     return String(formatPropertiesForEditor(item.properties) || '').trim();
   }
 
-  /** Combined body for cards/clipboard: description and/or properties, blank line between. */
+  /** Catalog card and clipboard text, with any distinct rules in their own block. */
   function itemBodyText(item) {
     var desc = itemDescriptionText(item);
+    var rules = itemRulesText(item);
     var props = itemPropertiesText(item);
-    if (desc && props) return desc + '\n\n' + props;
-    return desc || props || '';
+    return [desc, rules && 'Rules text\n' + rules, props].filter(Boolean).join('\n\n');
   }
 
   var api = {
@@ -405,6 +412,7 @@
     rebuildMeta: rebuildMeta,
     mergeImportIntoDoc: mergeImportIntoDoc,
     itemDescriptionText: itemDescriptionText,
+    itemRulesText: itemRulesText,
     itemPropertiesText: itemPropertiesText,
     itemBodyText: itemBodyText,
     formatPropertiesForEditor: formatPropertiesForEditor,

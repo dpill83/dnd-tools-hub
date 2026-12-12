@@ -112,7 +112,11 @@ Name comparison ignores case, repeated spaces and curly versus straight apostrop
 
 Set the Reward type from the table dropdown in the [LootForge editor](https://dnd-tools-hub.pages.dev/tools/loot-box-tests/loot-editor.html). If details are missing, the dropdown opens the item form with the chosen type and highlights what needs review. You can also open the form by clicking the item's ID. Save the catalog to publish any changes. The editor and API validate the same fields. Classification needs a human check that the named variant and its mechanics are accurate.
 
-The **Description and rules** field serves both the editor's display text and the magic reward's rules. An older item with separate display text keeps it under **More details**. Set attunement with the **Attunement** dropdown. The prerequisite field appears when attunement is required, and **Other requirements** under **More details** holds information such as a language requirement.
+**Description** holds the appearance, flavor or original source writeup. **Rules text** holds the mechanics and is the field checked for magic rewards. When an older item has only a description, the form copies it into Rules text for review. The fields are independent, and the copy is saved as rules when the item is classified as a magic reward or the Rules text is edited. Catalog cards show distinct rules in their own block and show identical text once.
+
+Start a hidden curse section in **Rules text** with a `Curse:` heading on its own line. Include the complete effect there. TableForge withholds that section during ordinary identification, including a Short Rest. Use **Special reveal conditions** for an authored exception or the event that makes the hidden rule known, such as wearing or attuning to the item. Keep the appearance separate so the curse can come out in play.
+
+Set attunement with the **Attunement** dropdown. The prerequisite field appears when attunement is required. Use **Other requirements** for conditions such as a language requirement.
 
 Use **Show columns** to choose which columns appear in the table. Drag the divider at the right edge of a column header to resize it, or focus the divider and press Left or Right. The editor remembers visibility and widths in the current browser. **Reset column widths** below the table restores automatic sizing.
 
