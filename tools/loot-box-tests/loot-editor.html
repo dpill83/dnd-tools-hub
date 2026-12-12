@@ -360,6 +360,9 @@ th.sort-desc .column-label::after { content: '▼'; }
   width: 100%;
   max-width: 100%;
 }
+.modal-field .use-description-rules {
+  margin: 0.35rem 0;
+}
 .modal-hint {
   font-size: 0.78rem;
   color: var(--muted);
@@ -403,6 +406,12 @@ th.sort-desc .column-label::after { content: '▼'; }
   margin-top: 1rem;
   padding-top: 0.75rem;
   border-top: 1px solid rgba(201, 168, 76, 0.15);
+}
+.modal-item-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-right: auto;
 }
 .btn-text {
   background: transparent;
@@ -594,8 +603,13 @@ th.sort-desc .column-label::after { content: '▼'; }
             <div class="modal-field">
               <label for="add-rules">Rules text</label>
               <textarea id="add-rules" rows="5" data-reward-field="rulesText" aria-describedby="add-rules-hint"></textarea>
-              <p id="add-rules-hint" class="modal-hint reward-hint">Required for magic rewards. Include what the item does and when it applies. Start a curse section with “Curse:” so TableForge can keep it hidden.</p>
-              <p id="add-copied-rules-hint" class="modal-hint hidden">This item has only a description. Its text was copied here for review. You can edit each box separately.</p>
+              <div class="modal-field--checkbox">
+                <label for="add-use-description-rules" class="use-description-rules">
+                  <input type="checkbox" id="add-use-description-rules">
+                  Use Description as Rules text
+                </label>
+              </div>
+              <p id="add-rules-hint" class="modal-hint reward-hint">TableForge uses this text for mechanics. Required for magic rewards. Start a hidden curse section with “Curse:”.</p>
             </div>
             <div class="modal-field">
               <label for="add-attunement">Attunement</label>
@@ -656,6 +670,10 @@ th.sort-desc .column-label::after { content: '▼'; }
           </div>
           <div class="modal-actions modal-actions--span">
             <span id="add-item-error" class="status err" role="alert"></span>
+            <div id="edit-item-navigation" class="modal-item-navigation hidden" role="group" aria-label="Item navigation">
+              <button type="button" id="edit-item-previous">Previous</button>
+              <button type="button" id="edit-item-next">Next</button>
+            </div>
             <button type="button" id="add-modal-cancel">Cancel</button>
             <button type="submit" class="primary" id="add-modal-submit">Add to table</button>
           </div>
@@ -722,6 +740,8 @@ import {
   var addModalEditingId = null;
   /** JSON snapshot of add/edit form when the modal opened */
   var addModalSnapshot = null;
+  var separateRulesDraft = '';
+  var legacyRulesPreview = false;
   /** true if pointerdown landed on the dim (outside the panel) */
   var addModalBackdropDown = false;
   var LAST_AUTHOR_STORAGE_KEY = 'loot-forge-last-author';
@@ -1303,20 +1323,35 @@ import {
     return String(value ?? '').replace(/\r\n?/g, '\n');
   }
 
+  function updateRulesTextFromDescription() {
+    var useDescription = $('add-use-description-rules').checked;
+    $('add-rules').readOnly = useDescription;
+    $('add-rules').value = useDescription ? $('add-description').value : separateRulesDraft;
+  }
+
+  $('add-description').addEventListener('input', function () {
+    if ($('add-use-description-rules').checked) updateRulesTextFromDescription();
+  });
+
+  $('add-use-description-rules').addEventListener('change', function () {
+    if (this.checked) separateRulesDraft = $('add-rules').value;
+    legacyRulesPreview = false;
+    updateRulesTextFromDescription();
+  });
+
   function fillRewardFields(item) {
     var legacy = splitAttunementRequirements(item.requirements ?? item.requirement);
     var attunement = item.attunement ?? legacy.attunement;
     var description = textareaText(item.description);
     var rules = textareaText(item.rulesText);
-    var copyDescription = !rules.trim() && Boolean(description.trim());
+    var hasDescription = Boolean(description.trim());
+    legacyRulesPreview = hasDescription && !rules.trim() && item.rewardType !== 'nonmagical';
+    separateRulesDraft = rules;
     $('add-reward-type').value = item.rewardType ?? 'unclassified';
     $('add-base-form').value = item.concreteBaseForm ?? '';
     $('add-description').value = description;
-    $('add-rules').value = copyDescription ? description : rules;
-    $('add-copied-rules-hint').classList.toggle('hidden', !copyDescription);
-    $('add-rules').setAttribute('aria-describedby', copyDescription
-      ? 'add-rules-hint add-copied-rules-hint'
-      : 'add-rules-hint');
+    $('add-use-description-rules').checked = legacyRulesPreview || (hasDescription && rules.trim() === description.trim());
+    updateRulesTextFromDescription();
     $('add-attunement').value = attunement ? (attunement.required ? 'yes' : 'no') : '';
     $('add-attunement-prerequisite').value = attunement?.prerequisite ?? '';
     $('add-requirements').value = legacy.other;
@@ -1435,12 +1470,15 @@ import {
     $('add-properties').value = propsDisplay(it.properties);
     $('add-author').value = it.author || '';
     $('add-archived').checked = isArchived(it);
-    if (requestedRewardType !== undefined) $('add-reward-type').value = requestedRewardType;
     updateAddModalPreview();
     $('add-modal-dim').classList.remove('hidden');
     captureAddModalSnapshot();
     $('add-name').focus();
-    if (requestedRewardType !== undefined) validateItemForm(it);
+    if (requestedRewardType !== undefined) {
+      $('add-reward-type').value = requestedRewardType;
+      updateItemNavigation();
+      validateItemForm(it);
+    }
   }
 
   function addModalFormState() {
@@ -1453,6 +1491,8 @@ import {
       value: $('add-value').value,
       weight: $('add-weight').value,
       description: $('add-description').value,
+      useDescriptionAsRules: $('add-use-description-rules').checked,
+      legacyRulesPreview: legacyRulesPreview,
       properties: $('add-properties').value,
       requirements: $('add-requirements').value,
       author: $('add-author').value,
@@ -1464,11 +1504,45 @@ import {
 
   function captureAddModalSnapshot() {
     addModalSnapshot = addModalFormState();
+    updateItemNavigation();
   }
 
   function isAddModalDirty() {
     return addModalSnapshot != null && addModalFormState() !== addModalSnapshot;
   }
+
+  function adjacentGridItemId(direction) {
+    var row = $('tbody').querySelector('[data-item-id="' + addModalEditingId + '"]');
+    var neighbor = direction < 0 ? row?.previousElementSibling : row?.nextElementSibling;
+    return neighbor ? Number(neighbor.dataset.itemId) : null;
+  }
+
+  function updateItemNavigation() {
+    var editing = addModalEditingId != null;
+    $('edit-item-navigation').classList.toggle('hidden', !editing);
+    if (!editing) return;
+    var dirty = isAddModalDirty();
+    var previous = $('edit-item-previous');
+    var next = $('edit-item-next');
+    previous.disabled = adjacentGridItemId(-1) == null;
+    next.disabled = adjacentGridItemId(1) == null;
+    previous.textContent = dirty ? 'Save & previous' : 'Previous';
+    next.textContent = dirty ? 'Save & next' : 'Next';
+  }
+
+  function navigateToGridItem(direction) {
+    var targetId = adjacentGridItemId(direction);
+    if (targetId == null) return;
+    if (isAddModalDirty()) {
+      if (!$('add-item-form').reportValidity() || !applyItemFormToGrid()) return;
+    }
+    openEditModal(targetId);
+  }
+
+  $('edit-item-previous').addEventListener('click', function () { navigateToGridItem(-1); });
+  $('edit-item-next').addEventListener('click', function () { navigateToGridItem(1); });
+  $('add-item-form').addEventListener('input', updateItemNavigation);
+  $('add-item-form').addEventListener('change', updateItemNavigation);
 
   function closeAddModal() {
     $('add-modal-dim').classList.add('hidden');
@@ -1575,6 +1649,7 @@ import {
     $('add-icon').value = '';
     $('add-icon-file').value = '';
     updateAddModalPreview();
+    updateItemNavigation();
   });
 
   $('add-icon-file').addEventListener('change', function () {
@@ -1582,10 +1657,12 @@ import {
     if (!f || !f.type || f.type.indexOf('image/') !== 0) return;
     var fr = new FileReader();
     fr.onload = function () {
+      if ($('add-modal-dim').classList.contains('hidden') || $('add-icon-file').files[0] !== f) return;
       var u = fr.result;
       if (typeof u === 'string') {
         $('add-icon').value = u;
         updateAddModalPreview();
+        updateItemNavigation();
         if (u.length > 800000) {
           setStatus('Tip: this image is large; the saved JSON will be big. Consider a smaller file or a hosted URL.', '');
         }
@@ -1599,8 +1676,8 @@ import {
     var description = $('add-description').value;
     var previousDescription = textareaText(existing?.description);
     var includesMagicRules = reward.rewardType === 'permanent' || reward.rewardType === 'consumable';
-    // A description copied into the form is only a draft until reviewed as a magic reward or edited.
-    if (!includesMagicRules && !existing?.rulesText && reward.rulesText === previousDescription) {
+    // An automatic preview should not add rules to an item during an unrelated edit.
+    if (legacyRulesPreview && !includesMagicRules) {
       reward.rulesText = null;
     }
     var candidate = {
@@ -1638,15 +1715,14 @@ import {
     return result;
   }
 
-  $('add-item-form').addEventListener('submit', function (e) {
-    e.preventDefault();
+  function applyItemFormToGrid() {
     var existing = addModalEditingId == null ? null : itemById(addModalEditingId);
     if (addModalEditingId != null && !existing) {
       closeAddModal();
-      return;
+      return false;
     }
     var result = validateItemForm(existing);
-    if (!result.item) return;
+    if (!result.item) return false;
     if (existing) {
       doc.items[doc.items.indexOf(existing)] = result.item;
     } else {
@@ -1654,9 +1730,14 @@ import {
       setLastAuthor(result.item.author);
       pageIndex = Number.MAX_SAFE_INTEGER;
     }
-    closeAddModal();
     refreshAuthorDatalist();
     render();
+    return true;
+  }
+
+  $('add-item-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (applyItemFormToGrid()) closeAddModal();
   });
 
   document.addEventListener('keydown', function (e) {
