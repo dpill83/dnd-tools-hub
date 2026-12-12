@@ -45,7 +45,7 @@
     desc = String(desc || '');
     var truncDesc = desc.length > 140 ? desc.slice(0, 137) + '…' : desc;
     var descBlock = truncDesc
-      ? '<div class="card-desc-divider"></div><div class="card-item-desc">' + truncDesc.replace(/\n/g, '<br>') + '</div>'
+      ? '<div class="card-desc-divider"></div><div class="card-item-desc">' + truncDesc.replace(/</g, '&lt;').replace(/\n/g, '<br>') + '</div>'
       : '';
     cardFrontElement.innerHTML =
       '<div class="card-rarity-badge" style="color:' + rm.color + '">' + item.rarity + '</div>' +

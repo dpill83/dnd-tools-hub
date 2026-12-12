@@ -66,6 +66,16 @@ function api(bucket) {
 
 const baseCatalog = () => ({ items: [clone(legacy), clone(scroll), { ...clone(scroll), id: 201, name: 'Sealed Map', archived: true }] });
 
+test('catalog cards include distinct rules and show copied legacy text only once', () => {
+  const rulesText = 'You can breathe underwater while wearing this ring.';
+  assert.equal(importer.itemBodyText({ description: 'A silver ring.', rulesText, properties: ['Silver'] }),
+    'A silver ring.\n\nRules text\n' + rulesText + '\n\nSilver');
+  assert.equal(importer.itemBodyText({ rulesText }), 'Rules text\n' + rulesText);
+  assert.equal(importer.itemBodyText({ description: rulesText, rulesText }), rulesText);
+  assert.equal(importer.itemBodyText({ description: 'A silver ring.', properties: ['Silver'] }),
+    'A silver ring.\n\nSilver');
+});
+
 test('legacy and classified imports preserve IDs and contract fields across export', async () => {
   const doc = { items: [{ ...legacy, id: 7, name: 'Other Item' }] };
   const archived = {
