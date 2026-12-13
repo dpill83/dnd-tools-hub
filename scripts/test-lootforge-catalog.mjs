@@ -37,7 +37,14 @@ function memoryBucket(initial) {
     objects,
     store,
     head: async (key) => view(objects.get(key)),
-    get: async (key) => view(objects.get(key)),
+    get: async (key, { onlyIf } = {}) => {
+      const record = objects.get(key);
+      const match = onlyIf?.get('If-Match');
+      if (record && match && match !== '*' && match !== record.httpEtag) {
+        return { httpEtag: record.httpEtag, customMetadata: record.customMetadata };
+      }
+      return view(record);
+    },
     put: async (key, text, { onlyIf, customMetadata } = {}) => {
       const match = onlyIf?.get('If-Match');
       if (match && match !== objects.get(key)?.httpEtag) return null;
@@ -294,6 +301,17 @@ test('PUT requires a current If-Match and refuses ID changes', async () => {
   assert.equal(receipt.nextId, 1874);
   assert.equal(receipt.eligibleRevision, (await catalogVersions([], [])).eligibleRevision);
   assert.equal((await put(initial, tag)).status, 412, 'the old tag is now stale');
+});
+
+test('a stale PUT fails before parsing the proposed catalog', async () => {
+  const bucket = memoryBucket(baseCatalog());
+  const request = new Request('https://example.com/api/loot-table', {
+    method: 'PUT', headers: { 'If-Match': '"stale"' }, body: 'not JSON',
+  });
+  const response = await onRequestPut({ env: { LOOT_TABLE_BUCKET: bucket }, request });
+  assert.equal(response.status, 412);
+  assert.equal(request.bodyUsed, false);
+  assert.equal(bucket.objects.size, 1, 'no catalog or rewards write');
 });
 
 test('deleting the top ID through the API still never reuses it', async () => {

@@ -301,7 +301,7 @@ export function catalogContinuityErrors(previousItems, nextItems, previousNextId
     const after = nextById.get(id);
     if (!after) {
       errors.push('ID ' + id + ' ("' + before.name + '") was removed. Archive it instead.');
-    } else if (nameKey(after.name) !== nameKey(before.name)) {
+    } else if (after.name !== before.name && nameKey(after.name) !== nameKey(before.name)) {
       errors.push('ID ' + id + ' was renamed from "' + before.name + '" to "' + after.name
         + '". Existing IDs keep their name: archive it and add a new item instead.');
     }

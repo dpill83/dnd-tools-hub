@@ -1864,7 +1864,6 @@ import {
     try {
       var headers = { 'Content-Type': 'application/json', 'If-Match': catalogEtag };
       var res = await fetch(API, { method: 'PUT', headers: headers, body: JSON.stringify(result.data) });
-      var body = await res.json();
       if (res.status === 412) {
         var count = downloadUnsavedEdits();
         setStatus('Save failed: someone saved the catalog after you loaded it. ' + (count
@@ -1872,8 +1871,21 @@ import {
           : 'You had no unsaved item changes. Reload to get the latest catalog.'), 'err');
         return;
       }
+      var body = await res.json().catch(function () { return null; });
       if (!res.ok) {
-        setStatus('Save failed: ' + (body.errors?.[0] || body.error || res.statusText), 'err');
+        var message = 'Save failed (HTTP ' + res.status + '): '
+          + (body?.errors?.[0] || body?.error || res.statusText || 'The server returned an error.');
+        if (res.status === 503) {
+          var backupCount = downloadUnsavedEdits();
+          message += backupCount
+            ? ' Downloaded ' + backupCount + ' pending item edit(s) as JSON. Import that file to recover them after reloading.'
+            : ' Your edits are still open in this tab.';
+        }
+        setStatus(message, 'err');
+        return;
+      }
+      if (!body?.ok) {
+        setStatus('The server returned an unexpected save response. Your edits are still open in this tab.', 'err');
         return;
       }
       catalogEtag = res.headers.get('LootForge-ETag');
