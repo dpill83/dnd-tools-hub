@@ -118,7 +118,7 @@ Set the Reward type from the table dropdown in the [LootForge editor](https://dn
 
 Start a hidden curse section in **Rules text** with a `Curse:` heading on its own line. Include the complete effect there. TableForge withholds that section during ordinary identification, including a Short Rest. Use **Special reveal conditions** for an authored exception or the event that makes the hidden rule known, such as wearing or attuning to the item. Keep the appearance separate so the curse can come out in play.
 
-Set attunement with the **Attunement** dropdown. The prerequisite field appears when attunement is required. Use **Other requirements** for conditions such as a language requirement.
+Set attunement directly in the table’s **Attunement** column, then use the table’s **Save** button to publish. Open the item form to edit an attunement prerequisite. Use **Other requirements** for conditions such as a language requirement.
 
 Use **Show columns** to choose which columns appear in the table. Drag the divider at the right edge of a column header to resize it, or focus the divider and press Left or Right. The editor remembers visibility and widths in the current browser. **Reset column widths** below the table restores automatic sizing.
 
