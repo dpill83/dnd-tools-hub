@@ -68,16 +68,23 @@ function isCurrent(object) {
   return object?.customMetadata?.derivation === String(DERIVATION_VERSION);
 }
 
-async function deriveFromStored(object) {
-  let parsed;
+async function readStoredDocument(object) {
+  let data;
   try {
-    parsed = JSON.parse(await object.text());
+    data = JSON.parse(await object.text());
   } catch {
     return { error: json({ error: 'Stored loot table is not valid JSON' }, 502) };
   }
-  const stored = readStoredCatalog(parsed);
-  if (!stored.ok) return { error: json({ error: 'Stored loot table failed validation', errors: stored.errors }, 502) };
-  return { catalog: await deriveCatalog(stored), stored };
+  if (!Array.isArray(data?.items)) {
+    return { error: json({ error: 'Stored loot table failed validation', errors: ['Stored catalog has no items array'] }, 502) };
+  }
+  return { data };
+}
+
+async function deriveFromStored(object) {
+  const { data, error } = await readStoredDocument(object);
+  if (error) return { error };
+  return { catalog: await deriveCatalog(readStoredCatalog(data)) };
 }
 
 export async function onRequestOptions() {
@@ -155,41 +162,41 @@ export async function onRequestPut(context) {
     }, 428);
   }
 
+  const stale = () => json({ error: 'The catalog changed since you loaded it. Reload before saving.' }, 412);
+  const expectedTag = bareTag(match);
+  let current;
+  try {
+    // R2 returns metadata without the body when the condition fails.
+    current = await bucket.get(R2_KEY, { onlyIf: new Headers({ 'If-Match': expectedTag }) });
+  } catch (e) {
+    return json({ error: 'Failed to read loot table from R2', details: String(e?.message || e) }, 502);
+  }
+  // An existing catalog needs its actual tag, even if R2 accepts "*".
+  if (current ? expectedTag !== bareTag(current.httpEtag) : expectedTag !== '*') return stale();
+
   let body;
   try {
     body = await context.request.json();
   } catch {
     return json({ error: 'Invalid JSON body' }, 400);
   }
-
   const result = validateAndNormalizeLootTable(body);
   if (!result.ok) {
     return json({ error: 'Validation failed', errors: result.errors }, 400);
   }
 
-  let current;
-  try {
-    current = await bucket.get(R2_KEY);
-  } catch (e) {
-    return json({ error: 'Failed to read loot table from R2', details: String(e?.message || e) }, 502);
-  }
-  const stale = () => json({ error: 'The catalog changed since you loaded it. Reload before saving.' }, 412);
   let floorNextId = 0;
   let previousByTier;
   if (current) {
-    // "*" would skip the staleness check, so an existing catalog needs its real tag.
-    if (bareTag(match) !== bareTag(current.httpEtag)) return stale();
-    const previous = await deriveFromStored(current);
-    if (previous.error) return previous.error;
-    const previousNextId = nextItemId(previous.stored.items, previous.stored.meta);
-    const continuity = catalogContinuityErrors(previous.stored.items, result.data.items, previousNextId);
+    const { data: previous, error } = await readStoredDocument(current);
+    if (error) return error;
+    const previousNextId = nextItemId(previous.items, previous.meta);
+    const continuity = catalogContinuityErrors(previous.items, result.data.items, previousNextId);
     if (continuity.length) {
       return json({ error: 'The save would change existing item IDs', errors: continuity }, 409);
     }
     floorNextId = previousNextId;
-    previousByTier = previous.stored.by_tier;
-  } else if (match.trim() !== '*') {
-    return stale();
+    previousByTier = previous.by_tier;
   }
 
   // by_tier is passed through, not rebuilt: the loot-box chests draw from it.
