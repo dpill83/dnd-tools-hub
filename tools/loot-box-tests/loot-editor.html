@@ -189,7 +189,7 @@ td input[type="text"], td input[type="number"], td select {
   min-width: 0;
 }
 td.narrow { width: 4rem; }
-td.col-reward-type { min-width: 8.25rem; }
+td.col-reward-type, td.col-attunement { min-width: 8.25rem; }
 td.col-value { width: 6.5rem; min-width: 6.5rem; }
 td.col-value input[type="number"] {
   min-width: 5.5rem;
@@ -256,6 +256,7 @@ th[data-sort]:hover { color: var(--gold-light); }
 .has-column-widths { table-layout: fixed; }
 .has-column-widths td { overflow: hidden; }
 .has-column-widths td.col-reward-type,
+.has-column-widths td.col-attunement,
 .has-column-widths td.col-value,
 .has-column-widths td.col-value input[type="number"] { min-width: 0; }
 .has-column-widths .column-label {
@@ -531,6 +532,7 @@ th.sort-desc .column-label::after { content: '▼'; }
           <th data-sort="rarity" scope="col">Rarity</th>
           <th data-sort="category" scope="col">Category</th>
           <th data-sort="rewardType" scope="col">Reward type</th>
+          <th data-sort="attunement" scope="col">Attunement</th>
           <th class="col-value" data-sort="value" scope="col">Value (gp)</th>
           <th data-sort="description" scope="col">Description</th>
           <th class="narrow" data-sort="weight" scope="col">Weight</th>
@@ -949,6 +951,8 @@ import {
         if (av < 0) av = 999;
         if (bv < 0) bv = 999;
         return av < bv ? -1 : av > bv ? 1 : 0;
+      case 'attunement':
+        return attunementAnswer(a).localeCompare(attunementAnswer(b));
       case 'name':
       case 'category':
       case 'rewardType':
@@ -1181,6 +1185,22 @@ import {
     return doc.items.find(function (it) { return Number(it.id) === needle; }) || null;
   }
 
+  function itemAttunement(item) {
+    return item.attunement ?? splitAttunementRequirements(item.requirements ?? item.requirement).attunement;
+  }
+
+  function attunementAnswer(item) {
+    var attunement = itemAttunement(item);
+    return attunement ? (attunement.required ? 'yes' : 'no') : '';
+  }
+
+  function attunementOptions(item) {
+    var answer = attunementAnswer(item);
+    return [['', 'Unreviewed'], ['no', 'Not required'], ['yes', 'Required']].map(function ([value, label]) {
+      return '<option value="' + value + '"' + (value === answer ? ' selected' : '') + '>' + label + '</option>';
+    }).join('');
+  }
+
   function render() {
     refreshFilterSelects();
     clampPageIndex();
@@ -1199,6 +1219,8 @@ import {
         '<td><select data-f="category">' + categoryOptions(it.category || 'Adventuring Gear') + '</select></td>' +
         '<td class="col-reward-type"><select data-f="rewardType" aria-label="Reward type for item ' + rid + '">' +
           rewardTypeOptions(it.rewardType ?? 'unclassified', true) + '</select></td>' +
+        '<td class="col-attunement"><select data-f="attunement" aria-label="Attunement for item ' + rid + '">' +
+          attunementOptions(it) + '</select></td>' +
         '<td class="col-value"><input type="number" class="no-spin" data-f="value" min="0" required step="any" value="' + (Number.isFinite(it.value) ? it.value : '') + '"></td>' +
         '<td><input type="text" data-f="description" value="' + String(it.description || '').replace(/"/g, '&quot;') + '"></td>' +
         '<td class="narrow"><input type="number" class="no-spin" data-f="weight" step="any" value="' + (it.weight != null && it.weight !== '' ? it.weight : '') + '"></td>' +
@@ -1235,6 +1257,25 @@ import {
               inp.value = row.rewardType ?? 'unclassified';
               openEditModal(rid, requestedType);
             }
+          }
+          else if (f === 'attunement') {
+            var previousAttunement = itemAttunement(row);
+            var attunement = inp.value === 'yes' ? { ...previousAttunement, required: true }
+              : inp.value === 'no' ? { required: false } : null;
+            var other = splitAttunementRequirements(row.requirements ?? row.requirement).other;
+            var requirements = requirementsForDisplay(row, attunement, other);
+            var checked = normalizeLootItem({ ...row, attunement, requirements, requirement: undefined });
+            if (!checked.item) {
+              inp.value = attunementAnswer(row);
+              setStatus('Attunement for ' + row.name + ': ' + checked.errors.join('. '), 'err');
+              return;
+            }
+            row.attunement = checked.item.attunement;
+            delete row.requirement;
+            if (requirements) row.requirements = requirements;
+            else delete row.requirements;
+            tr.querySelector('[data-f="requirements"]').value = requirements;
+            setStatus('Attunement updated for ' + row.name + '. Save to publish.', 'ok');
           }
           else if (f === 'description') row.description = inp.value;
           else if (f === 'weight') {
@@ -1341,7 +1382,6 @@ import {
 
   function fillRewardFields(item) {
     var legacy = splitAttunementRequirements(item.requirements ?? item.requirement);
-    var attunement = item.attunement ?? legacy.attunement;
     var description = textareaText(item.description);
     var rules = textareaText(item.rulesText);
     var hasDescription = Boolean(description.trim());
@@ -1352,8 +1392,8 @@ import {
     $('add-description').value = description;
     $('add-use-description-rules').checked = legacyRulesPreview || (hasDescription && rules.trim() === description.trim());
     updateRulesTextFromDescription();
-    $('add-attunement').value = attunement ? (attunement.required ? 'yes' : 'no') : '';
-    $('add-attunement-prerequisite').value = attunement?.prerequisite ?? '';
+    $('add-attunement').value = attunementAnswer(item);
+    $('add-attunement-prerequisite').value = itemAttunement(item)?.prerequisite ?? '';
     $('add-requirements').value = legacy.other;
     $('add-reveal').value = item.specialRevealConditions ?? '';
     showRewardFieldErrors();
@@ -1388,11 +1428,10 @@ import {
     $('add-attunement-prerequisite').disabled = !required;
   }
 
-  function requirementsForDisplay(existing, attunement) {
+  function requirementsForDisplay(existing, attunement, other = $('add-requirements').value.trim()) {
     var original = existing?.requirements ?? existing?.requirement;
     var previous = splitAttunementRequirements(original);
     var before = existing?.attunement ?? previous.attunement;
-    var other = $('add-requirements').value.trim();
     if (original && previous.other === other
       && before?.required === attunement?.required && before?.prerequisite === attunement?.prerequisite) {
       return original;
