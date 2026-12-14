@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { onRequestGet, onRequestOptions, onRequestPut } from '../functions/api/loot-table.js';
+import { onRequestGet, onRequestOptions, onRequestPatch, onRequestPut } from '../functions/api/loot-table.js';
 import importer from '../tools/loot-box-tests/assets/js/loot-gsb-import.js';
 import {
   catalogContinuityErrors, catalogVersions, deriveCatalog, exportRevision, isEligibleReward, nextItemId,
@@ -27,27 +27,33 @@ function memoryBucket(initial) {
     return { httpEtag: objects.get(key).httpEtag, customMetadata };
   };
   if (initial !== undefined) store('loot-table.json', JSON.stringify(initial));
-  const view = (record) => record && {
+  const view = (record, range) => record && {
     httpEtag: record.httpEtag,
     customMetadata: record.customMetadata,
+    size: Buffer.byteLength(record.text),
     text: async () => record.text,
-    get body() { return record.text; },
+    get body() {
+      if (!range) return record.text;
+      return new Response(Buffer.from(record.text).subarray(-range.suffix)).body;
+    },
   };
   return {
     objects,
     store,
     head: async (key) => view(objects.get(key)),
-    get: async (key, { onlyIf } = {}) => {
+    get: async (key, { onlyIf, range } = {}) => {
       const record = objects.get(key);
       const match = onlyIf?.get('If-Match');
       if (record && match && match !== '*' && match !== record.httpEtag) {
         return { httpEtag: record.httpEtag, customMetadata: record.customMetadata };
       }
-      return view(record);
+      return view(record, range);
     },
     put: async (key, text, { onlyIf, customMetadata } = {}) => {
+      if (text instanceof Blob) text = await text.text();
       const match = onlyIf?.get('If-Match');
       if (match && match !== objects.get(key)?.httpEtag) return null;
+      if (onlyIf?.get('If-None-Match') === '*' && objects.has(key)) return null;
       return store(key, text, customMetadata);
     },
   };
@@ -58,17 +64,19 @@ function api(bucket) {
   const get = (query = '', headers = {}) => onRequestGet({
     env, request: new Request('https://example.com/api/loot-table' + query, { headers }),
   });
-  const put = (data, match) => onRequestPut({
+  const write = (handler, method, data, match) => handler({
     env,
     request: new Request('https://example.com/api/loot-table', {
-      method: 'PUT', headers: match === undefined ? {} : { 'If-Match': match }, body: JSON.stringify(data),
+      method, headers: match === undefined ? {} : { 'If-Match': match }, body: JSON.stringify(data),
     }),
   });
   const read = async (query) => {
     const response = await get(query);
     return { response, body: await response.json(), tag: response.headers.get('LootForge-ETag') };
   };
-  return { get, put, read };
+  const put = (data, match) => write(onRequestPut, 'PUT', data, match);
+  const patch = (data, match) => write(onRequestPatch, 'PATCH', data, match);
+  return { get, put, patch, read };
 }
 
 const baseCatalog = () => ({ items: [clone(legacy), clone(scroll), { ...clone(scroll), id: 201, name: 'Sealed Map', archived: true }] });
@@ -368,7 +376,7 @@ test('reads serve versions, the rewards view, caching headers, 304s and CORS', a
   const save = await put(edited, legacyRead.tag);
   assert.equal(save.status, 200);
   const receipt = await save.json();
-  assert.equal(bucket.objects.get('loot-rewards.json').customMetadata.sourceEtag, save.headers.get('LootForge-ETag'));
+  assert.ok(Number(bucket.objects.get('loot-table.json').customMetadata.rewardsBytes) > 0);
 
   const full = await read('');
   assert.equal(full.body.contentRevision, receipt.contentRevision);
@@ -400,9 +408,66 @@ test('reads serve versions, the rewards view, caching headers, 304s and CORS', a
   }
   assert.equal((await get('?view=everything')).status, 400);
 
-  // A rewards object left behind by a failed second write is detected and recomputed.
+  // An old stand-alone rewards cache does not affect the current snapshot.
   bucket.store('loot-rewards.json', JSON.stringify({ eligibleItems: [] }), { derivation: '2', sourceEtag: '"old"' });
   assert.deepEqual((await read('?view=rewards')).body.eligibleItems.map((item) => item.id), [1873]);
+});
+
+test('four-row PATCH updates the stored catalog and rewards atomically', async () => {
+  const items = Array.from({ length: 4000 }, (_, id) => ({
+    ...scroll, id, tier: 2, name: 'Map ' + id, description: 'An old chart with handwritten notes — ' + 'x'.repeat(600),
+  }));
+  // Exercise nested IDs and delimiter-like text in imported fields.
+  items[3].source = { id: 203, text: 'Imported },{"name":"fragment' };
+  const persisted = await deriveCatalog({ items, by_tier: { 2: [4] } });
+  const bucket = memoryBucket();
+  const original = bucket.store('loot-table.json', JSON.stringify(persisted), { derivation: String(persisted.derivation) });
+  const { get, patch, read } = api(bucket);
+  assert.deepEqual((await read('?view=rewards')).body.eligibleItems, items, 'reads a current snapshot without range metadata');
+  assert.equal((await get('?view=rewards', { 'If-None-Match': (await get('?view=rewards')).headers.get('ETag') })).status, 304);
+
+  const edits = [
+    { ...items[0], archived: true },
+    { ...items[203], rulesText: 'Read the map to see the nearest sheltered path.' },
+    { ...items[204], archived: true },
+    { ...items[3999], archived: true },
+  ];
+  const result = await patch({ items: edits }, original.httpEtag);
+  assert.equal(result.status, 200);
+  const receipt = await result.json();
+  assert.equal(receipt.itemCount, items.length);
+  assert.notEqual(receipt.eligibleRevision, persisted.eligibleRevision);
+  const expected = items.map((item) => edits.find((edit) => edit.id === item.id) ?? item);
+  const full = await read('');
+  assert.deepEqual(full.body.items, expected);
+  assert.deepEqual(full.body.by_tier, persisted.by_tier);
+  const rewards = await read('?view=rewards');
+  assert.equal(rewards.tag, full.tag);
+  assert.deepEqual(rewards.body.eligibleItems, expected.filter(isEligibleReward));
+
+  assert.equal((await patch({ items: edits }, original.httpEtag)).status, 412);
+  assert.equal((await patch({ items: [{ ...edits[1], name: 'Different name' }] }, full.tag)).status, 409);
+  assert.equal((await patch({ items: [edits[1], edits[1]] }, full.tag)).status, 400);
+  assert.equal((await patch({ items: [{ ...edits[1], rulesText: 'TBD' }] }, full.tag)).status, 400);
+  const noChange = await patch({ items: edits }, full.tag);
+  assert.equal(noChange.headers.get('LootForge-ETag'), full.tag);
+  const archivedEdit = await patch({ items: [{ ...edits[0], value: 80 }] }, full.tag);
+  assert.equal((await archivedEdit.json()).eligibleRevision, receipt.eligibleRevision);
+});
+
+test('PATCH adds items without changing the chest index and respects the ID floor', async () => {
+  const persisted = await deriveCatalog({ ...baseCatalog(), meta: { nextId: 2000 }, by_tier: { 2: [1873] } });
+  const bucket = memoryBucket();
+  const original = bucket.store('loot-table.json', JSON.stringify(persisted), { derivation: String(persisted.derivation) });
+  const { patch, read } = api(bucket);
+  const newReward = { ...scroll, id: 2000, name: 'Another Map', rarity: 'Rare' };
+  assert.equal((await patch({ items: [{ ...newReward, id: 1999 }] }, original.httpEtag)).status, 409);
+  assert.equal((await patch({ items: [newReward] }, original.httpEtag)).status, 200);
+  const full = await read('');
+  assert.equal(full.body.meta.nextId, 2001);
+  assert.ok(full.body.meta.rarities.includes('Rare'));
+  assert.deepEqual(full.body.by_tier, { 2: [1873] });
+  assert.deepEqual((await read('?view=rewards')).body.eligibleItems.map(({ id }) => id), [1873, 2000]);
 });
 
 test('starter pool update changes only the reviewed wording and keeps IDs, names and values', async () => {
