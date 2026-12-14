@@ -1829,8 +1829,8 @@ import {
   });
 
   /** Items added or changed since the last load or save. */
-  function unsavedEdits() {
-    return doc.items.filter(function (it) {
+  function unsavedEdits(items = doc.items) {
+    return items.filter(function (it) {
       return savedById.get(Number(it.id)) !== canonicalJson(it);
     });
   }
@@ -1858,12 +1858,17 @@ import {
       setStatus('Save blocked: ' + continuity[0], 'err');
       return;
     }
+    var edits = unsavedEdits(result.data.items);
+    if (!edits.length) {
+      setStatus('No item changes to save.', 'ok');
+      return;
+    }
     var btn = this;
     btn.disabled = true;
     setStatus('Saving…', '');
     try {
       var headers = { 'Content-Type': 'application/json', 'If-Match': catalogEtag };
-      var res = await fetch(API, { method: 'PUT', headers: headers, body: JSON.stringify(result.data) });
+      var res = await fetch(API, { method: 'PATCH', headers: headers, body: JSON.stringify({ schemaVersion: SCHEMA_VERSION, items: edits }) });
       if (res.status === 412) {
         var count = downloadUnsavedEdits();
         setStatus('Save failed: someone saved the catalog after you loaded it. ' + (count

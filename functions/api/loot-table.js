@@ -1,5 +1,5 @@
 /**
- * GET/PUT /api/loot-table — single global loot table in R2 (key loot-table.json).
+ * GET/PATCH/PUT /api/loot-table — global loot table in R2 (loot-table.json).
  *
  * PUT is unauthenticated by design for now (two trusted users). It is protected
  * against accidents instead: If-Match is required, existing IDs must survive
@@ -12,6 +12,7 @@
 
 import {
   DERIVATION_VERSION,
+  SCHEMA_VERSION,
   catalogContinuityErrors,
   deriveCatalog,
   nextItemId,
@@ -19,15 +20,15 @@ import {
   rewardsView,
   validateAndNormalizeLootTable,
 } from '../../tools/loot-box-tests/assets/js/loot-catalog.mjs';
+import { patchCompactSnapshot, readCompactSnapshot, rewardsPrefix, snapshotMetadata } from './_loot-table-snapshot.js';
 
 const R2_KEY = 'loot-table.json';
-const REWARDS_KEY = 'loot-rewards.json';
 const STORAGE_ETAG_HEADER = 'LootForge-ETag';
 const READ_CACHE = 'public, max-age=60, stale-while-revalidate=300';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, PUT, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, PATCH, PUT, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, If-Match, If-None-Match',
   'Access-Control-Expose-Headers': 'ETag, ' + STORAGE_ETAG_HEADER,
 };
@@ -64,14 +65,32 @@ function notModified(etag, storageEtag) {
   return new Response(null, { status: 304, headers: withCors(readHeaders(etag, storageEtag)) });
 }
 
+function jsonBody(body, etag, storageEtag) {
+  const headers = readHeaders(etag, storageEtag);
+  return new Response(body, { headers: withCors({ 'Content-Type': 'application/json', ...headers }) });
+}
+
+function prependStream(prefix, body) {
+  const reader = body.getReader();
+  return new ReadableStream({
+    start(controller) { controller.enqueue(new TextEncoder().encode(prefix)); },
+    async pull(controller) {
+      const { done, value } = await reader.read();
+      if (done) controller.close();
+      else controller.enqueue(value);
+    },
+    cancel(reason) { return reader.cancel(reason); },
+  });
+}
+
 function isCurrent(object) {
   return object?.customMetadata?.derivation === String(DERIVATION_VERSION);
 }
 
-async function readStoredDocument(object) {
+function readStoredDocument(text) {
   let data;
   try {
-    data = JSON.parse(await object.text());
+    data = JSON.parse(text);
   } catch {
     return { error: json({ error: 'Stored loot table is not valid JSON' }, 502) };
   }
@@ -81,10 +100,41 @@ async function readStoredDocument(object) {
   return { data };
 }
 
-async function deriveFromStored(object) {
-  const { data, error } = await readStoredDocument(object);
+async function deriveFromStored(text) {
+  const { data, error } = readStoredDocument(text);
   if (error) return { error };
   return { catalog: await deriveCatalog(readStoredCatalog(data)) };
+}
+
+async function readRewards(bucket, head, request) {
+  const stored = head.customMetadata;
+  const bytes = Number(stored?.rewardsBytes);
+  if (isCurrent(head) && Number.isSafeInteger(bytes) && bytes > 0 && bytes <= head.size
+      && /^[a-f0-9]{64}$/.test(stored.contentRevision) && /^[a-f0-9]{64}$/.test(stored.eligibleRevision)) {
+    const etag = rewardsEtag(stored);
+    if (matchesNoneMatch(request, etag)) return notModified(etag, head.httpEtag);
+    const suffix = await bucket.get(R2_KEY, {
+      range: { suffix: bytes }, onlyIf: new Headers({ 'If-Match': head.httpEtag }),
+    });
+    if (suffix?.body) return jsonBody(prependStream(rewardsPrefix(stored), suffix.body), etag, suffix.httpEtag);
+  }
+
+  const object = await bucket.get(R2_KEY);
+  if (!object) return json({ error: 'loot-table.json not found in R2; seed the bucket' }, 404);
+  const text = await object.text();
+  const snapshot = isCurrent(object) && readCompactSnapshot(text);
+  if (snapshot) {
+    const etag = rewardsEtag(snapshot);
+    if (matchesNoneMatch(request, etag)) return notModified(etag, object.httpEtag);
+    return jsonBody(new Blob([rewardsPrefix(snapshot), text.slice(snapshot.rewardsStart)]), etag, object.httpEtag);
+  }
+  const { data, error } = readStoredDocument(text);
+  if (error) return error;
+  const catalog = isCurrent(object) ? data : await deriveCatalog(readStoredCatalog(data));
+  const payload = rewardsView(catalog);
+  const etag = rewardsEtag(payload);
+  if (matchesNoneMatch(request, etag)) return notModified(etag, object.httpEtag);
+  return json(payload, 200, readHeaders(etag, object.httpEtag));
 }
 
 export async function onRequestOptions() {
@@ -106,50 +156,63 @@ export async function onRequestGet(context) {
       return json({ error: 'loot-table.json not found in R2; seed the bucket' }, 404);
     }
 
-    if (view === 'rewards') {
-      const cached = await bucket.get(REWARDS_KEY);
-      let payload;
-      if (cached && isCurrent(cached) && cached.customMetadata.sourceEtag === head.httpEtag) {
-        try {
-          payload = JSON.parse(await cached.text());
-        } catch {
-          payload = undefined;
-        }
-      }
-      let storageEtag = head.httpEtag;
-      if (!payload) {
-        const obj = await bucket.get(R2_KEY);
-        if (!obj) return json({ error: 'loot-table.json not found in R2; seed the bucket' }, 404);
-        const { catalog, error } = await deriveFromStored(obj);
-        if (error) return error;
-        payload = rewardsView(catalog);
-        storageEtag = obj.httpEtag;
-      }
-      const etag = rewardsEtag(payload);
-      if (matchesNoneMatch(request, etag)) return notModified(etag, storageEtag);
-      return json(payload, 200, readHeaders(etag, storageEtag));
-    }
+    if (view === 'rewards') return await readRewards(bucket, head, request);
 
     if (matchesNoneMatch(request, fullEtag(head.httpEtag))) return notModified(fullEtag(head.httpEtag), head.httpEtag);
     const obj = await bucket.get(R2_KEY);
     if (!obj) {
       return json({ error: 'loot-table.json not found in R2; seed the bucket' }, 404);
     }
-    const headers = readHeaders(fullEtag(obj.httpEtag), obj.httpEtag);
     if (isCurrent(obj)) {
-      // Saved by this code: the stored document is already the response.
-      return new Response(obj.body, { status: 200, headers: withCors({ 'Content-Type': 'application/json', ...headers }) });
+      return jsonBody(obj.body, fullEtag(obj.httpEtag), obj.httpEtag);
     }
-    const { catalog, error } = await deriveFromStored(obj);
+    const { catalog, error } = await deriveFromStored(await obj.text());
     if (error) return error;
-    return json(catalog, 200, headers);
+    return json(catalog, 200, readHeaders(fullEtag(obj.httpEtag), obj.httpEtag));
   } catch (e) {
     const msg = String(e?.message || e || 'read failed');
     return json({ error: 'Failed to read loot table from R2', details: msg }, 502);
   }
 }
 
-export async function onRequestPut(context) {
+const stale = () => json({ error: 'The catalog changed since you loaded it. Reload before saving.' }, 412);
+
+function saveReceipt(storageEtag, versions, meta) {
+  return json({
+    ok: true,
+    itemCount: meta.total,
+    schemaVersion: SCHEMA_VERSION,
+    contentRevision: versions.contentRevision,
+    eligibleRevision: versions.eligibleRevision,
+    nextId: meta.nextId,
+  }, 200, { ETag: fullEtag(storageEtag), [STORAGE_ETAG_HEADER]: storageEtag });
+}
+
+async function storeSnapshot(bucket, current, snapshot) {
+  try {
+    const stored = await bucket.put(R2_KEY, snapshot.body, {
+      httpMetadata: { contentType: 'application/json' },
+      customMetadata: snapshot.customMetadata,
+      onlyIf: new Headers(current ? { 'If-Match': current.httpEtag } : { 'If-None-Match': '*' }),
+    });
+    return stored ? saveReceipt(stored.httpEtag, snapshot.versions, snapshot.meta) : stale();
+  } catch (e) {
+    return json({ error: 'Failed to write loot table to R2', details: String(e?.message || e) }, 502);
+  }
+}
+
+function snapshotForCatalog(catalog) {
+  const rewards = new Blob([JSON.stringify({ eligibleItems: catalog.eligibleItems, warnings: catalog.warnings }).slice(1)]);
+  const { eligibleItems, warnings, ...document } = catalog;
+  return {
+    body: new Blob([JSON.stringify(document).slice(0, -1), ',', rewards]),
+    customMetadata: snapshotMetadata(catalog, rewards.size),
+    versions: catalog,
+    meta: catalog.meta,
+  };
+}
+
+async function save(context, patch) {
   const bucket = context.env.LOOT_TABLE_BUCKET;
   if (!bucket) {
     return json({ error: 'R2 bucket LOOT_TABLE_BUCKET is not configured' }, 503);
@@ -162,7 +225,6 @@ export async function onRequestPut(context) {
     }, 428);
   }
 
-  const stale = () => json({ error: 'The catalog changed since you loaded it. Reload before saving.' }, 412);
   const expectedTag = bareTag(match);
   let current;
   try {
@@ -172,7 +234,7 @@ export async function onRequestPut(context) {
     return json({ error: 'Failed to read loot table from R2', details: String(e?.message || e) }, 502);
   }
   // An existing catalog needs its actual tag, even if R2 accepts "*".
-  if (current ? expectedTag !== bareTag(current.httpEtag) : expectedTag !== '*') return stale();
+  if (current ? expectedTag !== bareTag(current.httpEtag) : patch || expectedTag !== '*') return stale();
 
   let body;
   try {
@@ -185,13 +247,42 @@ export async function onRequestPut(context) {
     return json({ error: 'Validation failed', errors: result.errors }, 400);
   }
 
+  let previousText;
+  if (current) {
+    try {
+      previousText = await current.text();
+    } catch (e) {
+      return json({ error: 'Failed to read loot table from R2', details: String(e?.message || e) }, 502);
+    }
+  }
+  if (patch && isCurrent(current) && result.data.items.length <= 500) {
+    const updated = await patchCompactSnapshot(previousText, result.data.items);
+    if (updated?.errors) return json({ error: 'The save would change existing item IDs', errors: updated.errors }, 409);
+    if (updated?.tooManyItems) return json({ error: 'A catalog can contain at most 50000 items' }, 400);
+    if (updated?.body) return storeSnapshot(bucket, current, updated);
+    if (updated) return saveReceipt(current.httpEtag, updated.versions, updated.meta);
+  }
+
   let floorNextId = 0;
   let previousByTier;
+  let items = result.data.items;
+  let meta = result.data.meta;
   if (current) {
-    const { data: previous, error } = await readStoredDocument(current);
+    const { data: previous, error } = readStoredDocument(previousText);
     if (error) return error;
     const previousNextId = nextItemId(previous.items, previous.meta);
-    const continuity = catalogContinuityErrors(previous.items, result.data.items, previousNextId);
+    if (patch) {
+      const updates = new Map(items.map((item) => [item.id, item]));
+      items = previous.items.map((item) => {
+        const id = Number(item?.id);
+        const replacement = updates.get(id);
+        if (replacement) updates.delete(id);
+        return replacement ?? item;
+      });
+      items.push(...updates.values());
+      meta = previous.meta;
+    }
+    const continuity = catalogContinuityErrors(previous.items, items, previousNextId);
     if (continuity.length) {
       return json({ error: 'The save would change existing item IDs', errors: continuity }, 409);
     }
@@ -200,40 +291,19 @@ export async function onRequestPut(context) {
   }
 
   // by_tier is passed through, not rebuilt: the loot-box chests draw from it.
+  if (items.length > 50000) return json({ error: 'A catalog can contain at most 50000 items' }, 400);
+  const by_tier = patch ? previousByTier : result.data.by_tier ?? previousByTier;
   const catalog = await deriveCatalog({
-    items: result.data.items,
-    meta: result.data.meta,
-    by_tier: result.data.by_tier ?? previousByTier,
+    ...(patch ? readStoredCatalog({ items, meta, by_tier }) : { items, meta, by_tier }),
     floorNextId,
   });
-  let stored;
-  try {
-    stored = await bucket.put(R2_KEY, JSON.stringify(catalog), {
-      httpMetadata: { contentType: 'application/json' },
-      customMetadata: { derivation: String(DERIVATION_VERSION) },
-      onlyIf: current ? new Headers({ 'If-Match': current.httpEtag }) : undefined,
-    });
-  } catch (e) {
-    const msg = String(e?.message || e || 'write failed');
-    return json({ error: 'Failed to write loot table to R2', details: msg }, 502);
-  }
-  if (!stored) return stale();
+  return storeSnapshot(bucket, current, snapshotForCatalog(catalog));
+}
 
-  try {
-    await bucket.put(REWARDS_KEY, JSON.stringify(rewardsView(catalog)), {
-      httpMetadata: { contentType: 'application/json' },
-      customMetadata: { derivation: String(DERIVATION_VERSION), sourceEtag: stored.httpEtag },
-    });
-  } catch {
-    // Reads detect the stale rewards object by its sourceEtag and recompute.
-  }
+export function onRequestPut(context) {
+  return save(context, false);
+}
 
-  return json({
-    ok: true,
-    itemCount: catalog.items.length,
-    schemaVersion: catalog.schemaVersion,
-    contentRevision: catalog.contentRevision,
-    eligibleRevision: catalog.eligibleRevision,
-    nextId: catalog.meta.nextId,
-  }, 200, { ETag: fullEtag(stored.httpEtag), [STORAGE_ETAG_HEADER]: stored.httpEtag });
+export function onRequestPatch(context) {
+  return save(context, true);
 }

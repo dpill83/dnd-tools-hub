@@ -1,6 +1,6 @@
 # LootForge catalog contract
 
-The public [catalog endpoint](https://dnd-tools-hub.pages.dev/api/loot-table) allows cross-origin GET and PUT without credentials.
+The public [catalog endpoint](https://dnd-tools-hub.pages.dev/api/loot-table) allows cross-origin GET, PATCH and PUT without credentials.
 
 **AdventureForge and TableForge** should read `GET /api/loot-table?view=rewards` and pin each reward selection to `eligibleRevision`. The full response (no `view`) is for the editor and existing catalog consumers. It is unchanged apart from the added fields below.
 
@@ -23,14 +23,14 @@ Any other `view` value returns 400.
 ## Catalog fields
 
 - `schemaVersion` is the integer version of the wire contract, currently `1`.
-- `contentRevision` is the lowercase SHA-256 hex digest of every item in `items`, archived and unclassified ones included.
-  - Items are hashed in numeric ID order, with object keys sorted, and include every preserved item field.
+- `contentRevision` is an opaque lowercase SHA-256 revision for `items`, including archived and unclassified items.
   - View order and the `meta` and `by_tier` indexes do not affect it.
   - It changes on any item edit.
-- `eligibleRevision` is the same digest computed over `eligibleItems` only.
+- `eligibleRevision` is the revision for `eligibleItems`.
   - Editing an unclassified, non-magical or archived item leaves it unchanged. So does marking an unclassified item non-magical.
   - Editing, archiving, unarchiving or reclassifying an eligible item changes it.
   - Consumers should pin to this one.
+- A full write hashes the sorted rows. An incremental write hashes the previous revision and the changed rows or removals. Treat revisions as tokens for comparison. The same catalog can have a different token after a sequence of edits.
 - `eligibleItems` contains the valid, complete `permanent` and `consumable` items whose `archived` flag is absent or false.
 - `warnings` lists stored rows that fail validation, as `{ id, index, reasons }`.
   - Such rows stay in `items` unchanged and are left out of `eligibleItems`.
@@ -96,7 +96,7 @@ Any other `view` value returns 400.
 
 ## Saving
 
-`PUT /api/loot-table` takes `{ items, meta?, by_tier? }`. PUT is **unauthenticated by design for now**: the catalog has two trusted users. Authentication is planned for when the tools are combined into one app. Saves are protected against accidents instead:
+The editor uses `PATCH /api/loot-table` with `{ items }` to replace the listed rows by ID or add new IDs. The full replacement endpoint `PUT /api/loot-table` takes `{ items, meta?, by_tier? }`. Both are **unauthenticated by design for now**. The catalog has two trusted users. Authentication is planned for when the tools are combined into one app. Both methods use the same save protections.
 
 | Situation | Response |
 | --- | --- |
