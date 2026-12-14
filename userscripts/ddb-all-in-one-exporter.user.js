@@ -4196,11 +4196,15 @@
             wrap.append(heading, list);
             box.appendChild(wrap);
         }
+        return box;
+    }
+
+    function makeResetButton() {
         const resetButton = document.createElement('button');
         resetButton.type = 'button';
         resetButton.textContent = 'Reset position';
         Object.assign(resetButton.style, {
-            marginTop: '4px',
+            display: 'none',
             padding: '6px 8px',
             background: 'transparent',
             color: 'white',
@@ -4211,15 +4215,17 @@
             fontWeight: 'bold'
         });
         resetButton.addEventListener('click', () => resetPosition());
-        box.appendChild(resetButton);
-        return box;
+        return resetButton;
     }
 
     function toggleHelp(force) {
         if (!ui) return;
         ui.helpOpen = typeof force === 'boolean' ? force : !ui.helpOpen;
         ui.helpBox.style.display = ui.helpOpen ? 'flex' : 'none';
+        ui.resetButton.style.display = ui.helpOpen ? 'block' : 'none';
         ui.helpButton.style.background = ui.helpOpen ? 'rgba(255,255,255,.25)' : 'transparent';
+        // Help changes the panel height. Fixed top/left would otherwise grow it off screen.
+        syncPosition();
     }
 
     function readCollapsed() {
@@ -4460,6 +4466,24 @@
         else placeDefault();
     }
 
+    function watchPanelSize() {
+        ui.sizeObserver?.disconnect();
+        if (typeof ResizeObserver !== 'function') return;
+        let seenWidth = -1;
+        let seenHeight = -1;
+        ui.sizeObserver = new ResizeObserver(() => {
+            const rect = ui?.panel?.getBoundingClientRect();
+            if (!rect) return;
+            const width = Math.round(rect.width);
+            const height = Math.round(rect.height);
+            if (width === seenWidth && height === seenHeight) return;
+            seenWidth = width;
+            seenHeight = height;
+            syncPosition();
+        });
+        ui.sizeObserver.observe(ui.panel);
+    }
+
     function resetPosition() {
         try {
             localStorage.removeItem(POSITION_KEY);
@@ -4605,6 +4629,7 @@
 
     function createPanel() {
         if (ui && document.contains(ui.panel)) return;
+        ui?.sizeObserver?.disconnect();
         document.getElementById(PANEL_ID)?.remove();
         dragSessions = [];
         ensureStyle();
@@ -4726,6 +4751,7 @@
         header.append(titleWrap, headerButtons);
 
         const helpBox = buildHelpBox();
+        const resetButton = makeResetButton();
 
         const errorNote = document.createElement('div');
         errorNote.setAttribute('role', 'alert');
@@ -4756,7 +4782,7 @@
             flexDirection: 'column',
             gap: '10px'
         });
-        body.append(helpBox, errorNote, emptyNote);
+        body.append(helpBox, resetButton, errorNote, emptyNote);
 
         const sections = new Map();
         for (const module of MODULES) {
@@ -4803,7 +4829,7 @@
         ui = {
             panel, body, sheet, launcher, glyph, badge, errorNote,
             toggleButton, abortButton, sections,
-            helpButton, helpBox, emptyNote,
+            helpButton, helpBox, resetButton, emptyNote,
             collapsed: readCollapsed(),
             helpOpen: false,
             interacting: false,
@@ -4814,6 +4840,7 @@
         bindDrag(header);
         applyChrome();
         syncPosition();
+        watchPanelSize();
         renderStatus();
         if (state.busy && state.job) {
             setBusyUi(true, state.job.moduleId, state.job.key);
@@ -4850,7 +4877,7 @@
 
     let observerTimer = null;
     const observer = new MutationObserver(mutations => {
-        // Ignore churn caused by our own panel (label updates etc.).
+        // Label updates stay inside the panel. Size changes reposition it separately.
         if (ui && mutations.every(m => ui.panel.contains(m.target))) return;
         for (const module of MODULES) module.onMutation?.();
         clearTimeout(observerTimer);
