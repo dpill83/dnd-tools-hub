@@ -987,7 +987,7 @@ import {
   function matchesSearch(it, q) {
     var fields = searchIn === 'all'
       ? [it.name, it.description, it.rulesText, propsDisplay(it.properties), it.requirements,
-        it.concreteBaseForm, it.specialRevealConditions, it.author]
+        it.attunement?.prerequisite, it.concreteBaseForm, it.specialRevealConditions, it.author]
       : [it.name];
     return fields.some(function (v) { return String(v || '').toLowerCase().indexOf(q) !== -1; });
   }
