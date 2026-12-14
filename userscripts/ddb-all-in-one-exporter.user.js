@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DDB All-in-One Exporter
 // @namespace    http://tampermonkey.net/
-// @version      3.4.1
+// @version      3.5.0
 // @description  One panel for D&D Beyond exports: full Character JSON, Equipment Shop (loot pool), My Inventory, Party Inventory, and Manage Spells. One JSON snapshot per export.
 // @match        https://www.dndbeyond.com/characters/*
 // @run-at       document-idle
@@ -21,15 +21,21 @@
  * Each export downloads one JSON snapshot (Loot Forge / Spell Cards files removed in v3.2).
  * Each snapshot's metadata.scriptVersion now reports this script's version.
  * v3.4: Inventory exports also detect attunement from custom item Notes.
+ * v3.5: The panel starts as a small draggable launcher and keeps its open or
+ * closed state across an export. Its position is remembered.
  * Disable the standalone scripts before enabling this one.
  */
 
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '3.4.1';
+    const SCRIPT_VERSION = '3.5.0';
     const PANEL_ID = 'ddb-aio-exporter-panel';
     const COLLAPSE_KEY = 'ddb-aio-exporter-collapsed';
+    const POSITION_KEY = 'ddb-aio-exporter-position';
+    const LAUNCHER_SIZE = 36;
+    const VIEWPORT_MARGIN = 8;
+    const DICE_GAP = 8;
 
     // ============================================================
     // CORE (shared by every module)
@@ -4103,6 +4109,9 @@
     ];
 
     let ui = null;
+    const shell = { kind: 'idle', message: '', progressLabel: '' };
+    let statusTimer = null;
+    let dragSessions = [];
 
     const SIDEBAR_TIP = 'Set the side panel to Fixed and click the lock so it stays open while the script works.';
 
@@ -4187,6 +4196,22 @@
             wrap.append(heading, list);
             box.appendChild(wrap);
         }
+        const resetButton = document.createElement('button');
+        resetButton.type = 'button';
+        resetButton.textContent = 'Reset position';
+        Object.assign(resetButton.style, {
+            marginTop: '4px',
+            padding: '6px 8px',
+            background: 'transparent',
+            color: 'white',
+            border: '1px solid rgba(255,255,255,.4)',
+            borderRadius: '4px',
+            cursor: 'pointer',
+            fontSize: '12px',
+            fontWeight: 'bold'
+        });
+        resetButton.addEventListener('click', () => resetPosition());
+        box.appendChild(resetButton);
         return box;
     }
 
@@ -4195,14 +4220,14 @@
         ui.helpOpen = typeof force === 'boolean' ? force : !ui.helpOpen;
         ui.helpBox.style.display = ui.helpOpen ? 'flex' : 'none';
         ui.helpButton.style.background = ui.helpOpen ? 'rgba(255,255,255,.25)' : 'transparent';
-        if (ui.helpOpen && ui.collapsed) toggleCollapsed(false);
     }
 
     function readCollapsed() {
         try {
-            return localStorage.getItem(COLLAPSE_KEY) === '1';
+            // Missing key is a fresh install: stay collapsed until the user opens it.
+            return localStorage.getItem(COLLAPSE_KEY) !== '0';
         } catch {
-            return false;
+            return true;
         }
     }
 
@@ -4264,51 +4289,393 @@
         state.busy = true;
         state.aborted = false;
         state.job = { moduleId: module.id, key: action.key };
-        if (ui?.collapsed) toggleCollapsed(false);
+        shell.progressLabel = '';
+        setStatus('running');
         setBusyUi(true, module.id, action.key);
+        let failure = null;
         try {
-            await action.run(text => setActionLabel(module.id, action.key, text));
+            await action.run(text => {
+                shell.progressLabel = text;
+                setActionLabel(module.id, action.key, text);
+            });
         } catch (error) {
-            if (!isAbortError(error)) console.error(`${module.title}:`, error);
+            if (isAbortError(error)) state.aborted = true;
+            else {
+                failure = error;
+                console.error(`${module.title}:`, error);
+            }
         } finally {
+            const wasAborted = state.aborted;
+            const label = shell.progressLabel || '';
             state.busy = false;
             state.aborted = false;
             state.job = null;
             setBusyUi(false);
+            if (wasAborted) setStatus('idle');
+            else if (failure) setStatus('error', failure.message || String(failure));
+            else if (/^✓/.test(label)) setStatus('success');
+            else if (/✗|FAILED/i.test(label)) setStatus('error', label);
+            else setStatus('idle');
             refreshPanel();
         }
     }
 
-    function toggleCollapsed(force) {
+    const EXPORT_ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M4 21h16"/></svg>';
+    const CHECK_ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l5 5L20 7"/></svg>';
+    const SUCCESS_MS = 1600;
+
+    function ensureStyle() {
+        if (document.getElementById('ddb-aio-exporter-style')) return;
+        const style = document.createElement('style');
+        style.id = 'ddb-aio-exporter-style';
+        style.textContent = [
+            '@keyframes ddb-aio-spin { to { transform: rotate(360deg); } }',
+            `#${PANEL_ID} .ddb-aio-spin {`,
+            'width: 16px; height: 16px; box-sizing: border-box;',
+            'border: 2px solid rgba(255,255,255,.35); border-top-color: #fff;',
+            'border-radius: 50%; animation: ddb-aio-spin .7s linear infinite;',
+            '}'
+        ].join('');
+        (document.head || document.documentElement).appendChild(style);
+    }
+
+    function readPosition() {
+        try {
+            const data = JSON.parse(localStorage.getItem(POSITION_KEY) || 'null');
+            if (!data || !Number.isFinite(data.left) || !Number.isFinite(data.top)) return null;
+            return { left: data.left, top: data.top };
+        } catch {
+            return null;
+        }
+    }
+
+    function writePosition(left, top) {
+        try {
+            localStorage.setItem(POSITION_KEY, JSON.stringify({
+                left: Math.round(left),
+                top: Math.round(top)
+            }));
+        } catch {
+            /* storage unavailable; position just won't persist */
+        }
+    }
+
+    function findDiceButton() {
+        const selectors = [
+            '[data-testid="dice-button"]',
+            '[data-testid="dice-fab"]',
+            'button[aria-label="Dice" i]',
+            'button[aria-label*="dice" i]',
+            '[class*="dice-toolbar"] button',
+            '[class*="DiceToolbar"] button',
+            '[class*="integrated-dice"] button'
+        ];
+        const seen = new Set();
+        const candidates = [];
+        for (const selector of selectors) {
+            let nodes;
+            try {
+                nodes = document.querySelectorAll(selector);
+            } catch {
+                continue;
+            }
+            for (const node of nodes) {
+                if (seen.has(node) || node.closest(`#${PANEL_ID}`)) continue;
+                seen.add(node);
+                const rect = node.getBoundingClientRect();
+                if (rect.width < 24 || rect.height < 24) continue;
+                if (rect.bottom < window.innerHeight * 0.45) continue;
+                let fixed = false;
+                for (let el = node; el && el !== document.documentElement; el = el.parentElement) {
+                    const pos = getComputedStyle(el).position;
+                    if (pos === 'fixed' || pos === 'sticky') {
+                        fixed = true;
+                        break;
+                    }
+                }
+                candidates.push({ rect, fixed });
+            }
+        }
+        const pool = candidates.some(item => item.fixed)
+            ? candidates.filter(item => item.fixed)
+            : candidates;
+        pool.sort((a, b) => (b.rect.bottom - a.rect.bottom) || (b.rect.right - a.rect.right));
+        return pool[0]?.rect || null;
+    }
+
+    function defaultAnchor() {
+        const dice = findDiceButton();
+        if (dice) {
+            return {
+                left: dice.left + (dice.width - LAUNCHER_SIZE) / 2,
+                top: dice.top - DICE_GAP - LAUNCHER_SIZE
+            };
+        }
+        const diceSize = 56;
+        const diceMargin = 20;
+        return {
+            left: window.innerWidth - diceMargin - LAUNCHER_SIZE,
+            top: window.innerHeight - diceMargin - diceSize - DICE_GAP - LAUNCHER_SIZE
+        };
+    }
+
+    function panelSize() {
+        const rect = ui.panel.getBoundingClientRect();
+        return {
+            width: rect.width || LAUNCHER_SIZE,
+            height: rect.height || LAUNCHER_SIZE
+        };
+    }
+
+    function clampPosition(left, top, width, height) {
+        const maxLeft = Math.max(VIEWPORT_MARGIN, window.innerWidth - width - VIEWPORT_MARGIN);
+        const maxTop = Math.max(VIEWPORT_MARGIN, window.innerHeight - height - VIEWPORT_MARGIN);
+        return {
+            left: Math.round(Math.min(Math.max(VIEWPORT_MARGIN, left), maxLeft)),
+            top: Math.round(Math.min(Math.max(VIEWPORT_MARGIN, top), maxTop))
+        };
+    }
+
+    function applyPosition(left, top) {
+        const { width, height } = panelSize();
+        const next = clampPosition(left, top, width, height);
+        ui.panel.style.left = `${next.left}px`;
+        ui.panel.style.top = `${next.top}px`;
+        ui.panel.style.right = 'auto';
+        ui.panel.style.bottom = 'auto';
+        return next;
+    }
+
+    function placeDefault() {
+        const anchor = defaultAnchor();
+        const { height } = panelSize();
+        const top = anchor.top - Math.max(0, height - LAUNCHER_SIZE);
+        return applyPosition(anchor.left, top);
+    }
+
+    function syncPosition() {
+        if (!ui || ui.interacting) return;
+        const saved = readPosition();
+        if (saved) applyPosition(saved.left, saved.top);
+        else placeDefault();
+    }
+
+    function resetPosition() {
+        try {
+            localStorage.removeItem(POSITION_KEY);
+        } catch {
+            /* ignore */
+        }
+        placeDefault();
+    }
+
+    function onResize() {
+        if (!ui || ui.interacting) return;
+        const saved = readPosition();
+        if (!saved) {
+            placeDefault();
+            return;
+        }
+        const next = applyPosition(saved.left, saved.top);
+        if (next.left !== saved.left || next.top !== saved.top) {
+            writePosition(next.left, next.top);
+        }
+    }
+
+    function renderStatus() {
+        if (!ui) return;
+        const kind = shell.kind;
+        ui.launcher.dataset.status = kind;
+        if (kind === 'running') {
+            const spin = document.createElement('span');
+            spin.className = 'ddb-aio-spin';
+            spin.setAttribute('aria-hidden', 'true');
+            ui.glyph.replaceChildren(spin);
+        } else {
+            ui.glyph.innerHTML = kind === 'success' ? CHECK_ICON : EXPORT_ICON;
+        }
+        ui.badge.style.display = kind === 'error' ? 'block' : 'none';
+        const showError = kind === 'error';
+        ui.errorNote.style.display = showError ? 'block' : 'none';
+        ui.errorNote.textContent = showError ? shell.message : '';
+    }
+
+    function setStatus(kind, message = '') {
+        clearTimeout(statusTimer);
+        shell.kind = kind;
+        shell.message = message || '';
+        renderStatus();
+        if (kind === 'success') {
+            statusTimer = setTimeout(() => {
+                if (shell.kind === 'success') setStatus('idle');
+            }, SUCCESS_MS);
+        }
+    }
+
+    function applyChrome() {
+        const collapsed = ui.collapsed;
+        ui.launcher.style.display = collapsed ? 'grid' : 'none';
+        ui.sheet.style.display = collapsed ? 'none' : 'flex';
+        ui.launcher.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        Object.assign(ui.panel.style, collapsed ? {
+            width: 'fit-content',
+            padding: '0',
+            gap: '0',
+            minWidth: '0',
+            background: 'transparent',
+            border: 'none',
+            boxShadow: 'none'
+        } : {
+            width: 'auto',
+            padding: '8px',
+            gap: '6px',
+            minWidth: '210px',
+            background: 'rgba(20,20,24,.92)',
+            border: '1px solid rgba(255,255,255,.25)',
+            borderRadius: '8px',
+            boxShadow: '0 4px 16px rgba(0,0,0,.5)'
+        });
+    }
+
+    function toggleCollapsed(force, { persist = true } = {}) {
         if (!ui) return;
         ui.collapsed = typeof force === 'boolean' ? force : !ui.collapsed;
-        ui.body.style.display = ui.collapsed ? 'none' : 'flex';
-        ui.toggleButton.textContent = ui.collapsed ? '+' : '–';
-        writeCollapsed(ui.collapsed);
+        applyChrome();
+        if (persist) writeCollapsed(ui.collapsed);
+        renderStatus();
+        syncPosition();
+    }
+
+    function openPanel() {
+        if (ui?.collapsed) toggleCollapsed(false);
+    }
+
+    function bindDrag(handle, onActivate) {
+        let drag = null;
+        const move = event => {
+            if (!drag || event.pointerId !== drag.id) return;
+            const dx = event.clientX - drag.x;
+            const dy = event.clientY - drag.y;
+            if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+            drag.moved = true;
+            applyPosition(drag.left + dx, drag.top + dy);
+        };
+        const finish = event => {
+            if (!drag || event.pointerId !== drag.id) return;
+            const moved = drag.moved;
+            drag = null;
+            if (moved) {
+                const rect = ui.panel.getBoundingClientRect();
+                const next = applyPosition(rect.left, rect.top);
+                writePosition(next.left, next.top);
+                ui.suppressClick = true;
+                const token = ui.suppressToken + 1;
+                ui.suppressToken = token;
+                setTimeout(() => {
+                    if (ui?.suppressToken === token) ui.suppressClick = false;
+                }, 0);
+            }
+            ui.interacting = false;
+        };
+        dragSessions.push({ move, finish });
+        handle.addEventListener('pointerdown', event => {
+            if (event.button !== 0) return;
+            const rect = ui.panel.getBoundingClientRect();
+            drag = {
+                id: event.pointerId,
+                x: event.clientX,
+                y: event.clientY,
+                left: rect.left,
+                top: rect.top,
+                moved: false
+            };
+            ui.interacting = true;
+        });
+        handle.addEventListener('click', event => {
+            if (!ui.suppressClick) return;
+            ui.suppressClick = false;
+            event.preventDefault();
+            event.stopPropagation();
+        }, true);
+        handle.addEventListener('click', () => {
+            if (ui.suppressClick) return;
+            onActivate?.();
+        });
     }
 
     function createPanel() {
         if (ui && document.contains(ui.panel)) return;
         document.getElementById(PANEL_ID)?.remove();
+        dragSessions = [];
+        ensureStyle();
 
         const panel = document.createElement('div');
         panel.id = PANEL_ID;
         Object.assign(panel.style, {
             position: 'fixed',
-            bottom: '20px',
-            right: '20px',
             zIndex: '999999',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'stretch',
+            boxSizing: 'border-box',
+            fontFamily: 'Roboto, Helvetica, Arial, sans-serif',
+            color: 'white',
+            userSelect: 'none'
+        });
+
+        const launcher = document.createElement('button');
+        launcher.type = 'button';
+        launcher.id = 'ddb-aio-exporter-launcher';
+        launcher.title = 'Exporter';
+        launcher.setAttribute('aria-label', 'Exporter');
+        Object.assign(launcher.style, {
+            position: 'relative',
+            boxSizing: 'border-box',
+            width: `${LAUNCHER_SIZE}px`,
+            height: `${LAUNCHER_SIZE}px`,
+            padding: '0',
+            display: 'grid',
+            placeItems: 'center',
+            borderRadius: '10px',
+            border: '1px solid rgba(255,255,255,.35)',
+            background: 'rgba(20,20,24,.92)',
+            color: 'white',
+            boxShadow: '0 2px 10px rgba(0,0,0,.45)',
+            cursor: 'grab',
+            touchAction: 'none'
+        });
+        const glyph = document.createElement('span');
+        glyph.style.display = 'grid';
+        glyph.style.placeItems = 'center';
+        glyph.style.pointerEvents = 'none';
+        glyph.innerHTML = EXPORT_ICON;
+        const badge = document.createElement('span');
+        badge.className = 'ddb-aio-badge';
+        badge.textContent = '!';
+        badge.setAttribute('aria-hidden', 'true');
+        Object.assign(badge.style, {
+            display: 'none',
+            position: 'absolute',
+            top: '-4px',
+            right: '-4px',
+            width: '14px',
+            height: '14px',
+            borderRadius: '50%',
+            background: '#c0392b',
+            color: 'white',
+            fontSize: '10px',
+            fontWeight: 'bold',
+            lineHeight: '14px',
+            textAlign: 'center',
+            boxShadow: '0 0 0 2px rgba(20,20,24,.92)'
+        });
+        launcher.append(glyph, badge);
+
+        const sheet = document.createElement('div');
+        Object.assign(sheet.style, {
             display: 'none',
             flexDirection: 'column',
-            gap: '6px',
-            minWidth: '210px',
-            padding: '8px',
-            background: 'rgba(20,20,24,.92)',
-            border: '1px solid rgba(255,255,255,.25)',
-            borderRadius: '8px',
-            boxShadow: '0 4px 16px rgba(0,0,0,.5)',
-            fontFamily: 'Roboto, Helvetica, Arial, sans-serif',
-            color: 'white'
+            gap: '6px'
         });
 
         const header = document.createElement('div');
@@ -4319,12 +4686,22 @@
             gap: '8px',
             fontSize: '12px',
             fontWeight: 'bold',
-            letterSpacing: '.05em'
+            letterSpacing: '.05em',
+            cursor: 'grab',
+            touchAction: 'none'
         });
+        const titleWrap = document.createElement('span');
         const title = document.createElement('span');
-        title.textContent = `DDB EXPORTER v${SCRIPT_VERSION}`;
+        title.textContent = 'DDB Exporter';
+        const version = document.createElement('span');
+        version.textContent = ` v${SCRIPT_VERSION}`;
+        version.style.opacity = '.7';
+        version.style.fontWeight = '600';
+        titleWrap.append(title, version);
         const toggleButton = document.createElement('button');
         toggleButton.type = 'button';
+        toggleButton.textContent = '–';
+        toggleButton.setAttribute('aria-label', 'Collapse exporter');
         Object.assign(toggleButton.style, {
             background: 'transparent',
             color: 'white',
@@ -4334,19 +4711,34 @@
             height: '22px',
             lineHeight: '18px',
             cursor: 'pointer',
-            padding: '0'
+            padding: '0',
+            flex: 'none'
         });
-        toggleButton.addEventListener('click', () => toggleCollapsed());
+        toggleButton.addEventListener('click', () => toggleCollapsed(true));
         const helpButton = toggleButton.cloneNode(false);
         helpButton.textContent = '?';
         helpButton.title = 'How to use';
+        helpButton.setAttribute('aria-label', 'How to use');
         helpButton.addEventListener('click', () => toggleHelp());
         const headerButtons = document.createElement('span');
         Object.assign(headerButtons.style, { display: 'flex', gap: '4px' });
         headerButtons.append(helpButton, toggleButton);
-        header.append(title, headerButtons);
+        header.append(titleWrap, headerButtons);
 
         const helpBox = buildHelpBox();
+
+        const errorNote = document.createElement('div');
+        errorNote.setAttribute('role', 'alert');
+        Object.assign(errorNote.style, {
+            display: 'none',
+            maxWidth: '260px',
+            fontSize: '12px',
+            lineHeight: '1.4',
+            padding: '6px 8px',
+            borderRadius: '6px',
+            background: 'rgba(180,40,40,.4)',
+            overflowWrap: 'anywhere'
+        });
 
         const emptyNote = document.createElement('div');
         emptyNote.textContent = 'Open a character sheet to export (click ? for steps).';
@@ -4364,7 +4756,7 @@
             flexDirection: 'column',
             gap: '10px'
         });
-        body.append(helpBox, emptyNote);
+        body.append(helpBox, errorNote, emptyNote);
 
         const sections = new Map();
         for (const module of MODULES) {
@@ -4404,15 +4796,25 @@
         });
         body.appendChild(abortButton);
 
-        panel.append(header, body);
+        sheet.append(header, body);
+        panel.append(launcher, sheet);
         document.body.appendChild(panel);
 
         ui = {
-            panel, body, toggleButton, abortButton, sections,
+            panel, body, sheet, launcher, glyph, badge, errorNote,
+            toggleButton, abortButton, sections,
             helpButton, helpBox, emptyNote,
-            collapsed: false, helpOpen: false
+            collapsed: readCollapsed(),
+            helpOpen: false,
+            interacting: false,
+            suppressClick: false,
+            suppressToken: 0
         };
-        toggleCollapsed(readCollapsed());
+        bindDrag(launcher, openPanel);
+        bindDrag(header);
+        applyChrome();
+        syncPosition();
+        renderStatus();
         if (state.busy && state.job) {
             setBusyUi(true, state.job.moduleId, state.job.key);
         }
@@ -4440,9 +4842,10 @@
             section.el.style.display = available ? 'flex' : 'none';
             if (available) anyVisible = true;
         }
-        // Panel stays on screen so the ? how-to is always reachable.
+        // The launcher stays on screen so the panel can be opened from any view.
         ui.panel.style.display = 'flex';
         ui.emptyNote.style.display = anyVisible ? 'none' : 'block';
+        syncPosition();
     }
 
     let observerTimer = null;
@@ -4455,6 +4858,16 @@
     });
 
     observer.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener('resize', onResize);
+    window.addEventListener('pointermove', event => {
+        for (const session of dragSessions) session.move(event);
+    });
+    window.addEventListener('pointerup', event => {
+        for (const session of dragSessions) session.finish(event);
+    });
+    window.addEventListener('pointercancel', event => {
+        for (const session of dragSessions) session.finish(event);
+    });
     refreshPanel();
     console.log(`DDB All-in-One Exporter v${SCRIPT_VERSION} ready.`);
 })();
