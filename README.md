@@ -4,6 +4,16 @@ A web-based D&D 5e toolkit for Dungeon Masters and players. The central hub ([in
 
 ---
 
+## D&D Beyond exporter
+
+[Install DDB All-in-One Exporter](https://raw.githubusercontent.com/dpill83/dnd-tools-hub/main/userscripts/ddb-all-in-one-exporter.user.js) with Tampermonkey, then open a D&D Beyond character sheet. The exporter can save character JSON, inventory, equipment shop items, and spells. If you installed an older copy manually, open the install link once to switch to the GitHub-hosted copy.
+
+Leave **Check for updates** enabled in the script's Tampermonkey settings. Use **Check for userscript updates** to check immediately.
+
+To publish a release, update both `@version` and `SCRIPT_VERSION` in [the userscript](userscripts/ddb-all-in-one-exporter.user.js). Keep the file at the same path on `main` so existing installations can find it.
+
+---
+
 ## Shared assets
 
 | Asset | Role |
