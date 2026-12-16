@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DDB All-in-One Exporter
 // @namespace    http://tampermonkey.net/
-// @version      3.6.1
+// @version      3.6.2
 // @description  One panel for D&D Beyond exports: full Character JSON, Equipment Catalog (loot pool), My Inventory, Party Inventory, and Manage Spells. One JSON snapshot per export.
 // @match        https://www.dndbeyond.com/characters/*
 // @run-at       document-idle
@@ -24,6 +24,7 @@
  * v3.5: The panel starts as a small draggable launcher and keeps its open or
  * closed state across an export. Its position is remembered.
  * v3.6.0: Sheet snapshots, inventory details and JSON-only spell grants.
+ * v3.6.2: Capture final abilities, maximum HP, displayed movement and tools.
  * v3.6.1: Equipment Catalog selects every Add Items type filter before paging.
  * v3.5.1: Character and spell filenames include the character name and the
  * local export time. Spell export still runs when the only spells are
@@ -34,7 +35,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '3.6.1';
+    const SCRIPT_VERSION = '3.6.2';
     const PANEL_ID = 'ddb-aio-exporter-panel';
     const COLLAPSE_KEY = 'ddb-aio-exporter-collapsed';
     const POSITION_KEY = 'ddb-aio-exporter-position';
@@ -434,7 +435,21 @@
             const values = skill ? skills : savingThrows;
             values[skill?.trim() || ability] = Number(bonus.replace(/\s/g, ''));
         }
+        const abilityScores = {}, abilityModifiers = {};
+        const abilityRows = /^(STRENGTH|DEXTERITY|CONSTITUTION|INTELLIGENCE|WISDOM|CHARISMA)\s*\n([+-]\s*\d+)\s*\n(\d+)\s*$/gmi;
+        for (const [, label, modifier, score] of sheet.matchAll(abilityRows)) {
+            const key = label.slice(0, 3).toUpperCase();
+            abilityScores[key] = Number(score);
+            abilityModifiers[key] = Number(modifier.replace(/\s/g, ''));
+        }
+        const movement = sheet.match(/^Speed\s*\n([\s\S]*?)^SPEED\s*$/m)?.[1];
+        const speeds = [...(movement || '').matchAll(/^([A-Z]+)\s+(\d+)\s+ft\./gm)]
+            .map(([, type, feet]) => type + ' ' + feet + ' ft.');
         const result = {
+            abilityScores, abilityModifiers,
+            maxHitPoints: number(/^Max hit points\s+(\d+)/im),
+            speeds: speeds.length ? speeds : null,
+            tools: sheet.match(/^TOOLS\s*\n([^\n]+)\nLANGUAGES/m)?.[1].split(/,\s*/) ?? null,
             armorClass: number(/ARMOR\s+(\d+)\s+CLASS/i),
             initiative: number(/INITIATIVE\s+([+-]\s*\d+)/i),
             proficiencyBonus: number(/PROFICIENCY\s+([+-]\s*\d+)\s+BONUS/i),
@@ -446,6 +461,7 @@
             languages: sheet.match(/^LANGUAGES\s*\n([^\n]+)\nPROFICIENCIES/m)?.[1].split(/,\s*/) ?? null
         };
         result.missing = Object.keys(result).filter(key => result[key] == null);
+        if (Object.keys(abilityScores).length < 6) result.missing.push('abilityScores', 'abilityModifiers');
         if (Object.keys(skills).length < 18) result.missing.push('skills');
         if (Object.keys(savingThrows).length < 6) result.missing.push('savingThrows');
         return result;
