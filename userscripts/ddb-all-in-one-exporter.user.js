@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         DDB All-in-One Exporter
 // @namespace    http://tampermonkey.net/
-// @version      3.5.1
-// @description  One panel for D&D Beyond exports: full Character JSON, Available Items, My Inventory, Party Inventory, and Manage Spells. One JSON snapshot per export.
+// @version      3.6.1
+// @description  One panel for D&D Beyond exports: full Character JSON, Equipment Catalog (loot pool), My Inventory, Party Inventory, and Manage Spells. One JSON snapshot per export.
 // @match        https://www.dndbeyond.com/characters/*
 // @run-at       document-idle
 // @grant        none
@@ -12,7 +12,7 @@
 
 /*
  * Combines:
- *   DDB Loot Pool Exporter v2.4      -> "Available Items" section
+ *   DDB Loot Pool Exporter v2.4      -> "Equipment Catalog" section
  *   DDB My Inventory Exporter v1.0   -> "My Inventory" section
  *   DDB Party Inventory Exporter v1.0 -> "Party Inventory" section
  *   DDB Spell Pool Exporter v1.7     -> "Spells" section
@@ -23,15 +23,18 @@
  * v3.4: Inventory exports also detect attunement from custom item Notes.
  * v3.5: The panel starts as a small draggable launcher and keeps its open or
  * closed state across an export. Its position is remembered.
- * v3.5.1: Available Items turns on every Add Items type filter before paging,
- * so Load More runs without selecting each type by hand.
+ * v3.6.0: Sheet snapshots, inventory details and JSON-only spell grants.
+ * v3.6.1: Equipment Catalog selects every Add Items type filter before paging.
+ * v3.5.1: Character and spell filenames include the character name and the
+ * local export time. Spell export still runs when the only spells are
+ * granted by items, feats, species, or features (no Manage Spells list).
  * Disable the standalone scripts before enabling this one.
  */
 
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '3.5.1';
+    const SCRIPT_VERSION = '3.6.1';
     const PANEL_ID = 'ddb-aio-exporter-panel';
     const COLLAPSE_KEY = 'ddb-aio-exporter-collapsed';
     const POSITION_KEY = 'ddb-aio-exporter-position';
@@ -160,6 +163,29 @@
 
     function today() {
         return new Date().toISOString().slice(0, 10);
+    }
+
+    function exportStamp(date = new Date()) {
+        const pad = value => String(value).padStart(2, '0');
+        const day = [
+            date.getFullYear(),
+            pad(date.getMonth() + 1),
+            pad(date.getDate())
+        ].join('-');
+        const time = [
+            pad(date.getHours()),
+            pad(date.getMinutes()),
+            pad(date.getSeconds())
+        ].join('');
+        return `${day}-${time}`;
+    }
+
+    function fileSafeName(name, fallback) {
+        const cleaned = String(name || '')
+            .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+        return cleaned || fallback;
     }
 
     // ------------------------------------------------------------
@@ -385,11 +411,73 @@
         return open ? normalizeText(open[0].replace(/[).]+$/, '')) : null;
     }
 
+    function identity(data) {
+        return {
+            characterId: data?.id ?? characterIdFromUrl(),
+            characterName: data?.name ?? null,
+            campaignId: data?.campaign?.id ?? null,
+            campaignName: data?.campaign?.name ?? null
+        };
+    }
+
+    // Read rendered English sheet labels only. Never infer missing bonuses from base stats.
+    function sheetSnapshot(text) {
+        const sheet = (text || "").split(/Ability Scores\s*\n/i).pop()
+            .split(/Defenses and Conditions|DDB Exporter v/i)[0].replace(/−/g, '-').replace(/\r/g, '');
+        const number = pattern => {
+            const value = sheet.match(pattern)?.[1];
+            return value ? Number(value.replace(/\s/g, '')) : null;
+        };
+        const skills = {}, savingThrows = {};
+        const rows = /^(STR|DEX|CON|INT|WIS|CHA)\s*\n(?:([A-Za-z ’'-]+)\n)?([+-]\s*\d+)\s*$/gm;
+        for (const [, ability, skill, bonus] of sheet.matchAll(rows)) {
+            const values = skill ? skills : savingThrows;
+            values[skill?.trim() || ability] = Number(bonus.replace(/\s/g, ''));
+        }
+        const result = {
+            armorClass: number(/ARMOR\s+(\d+)\s+CLASS/i),
+            initiative: number(/INITIATIVE\s+([+-]\s*\d+)/i),
+            proficiencyBonus: number(/PROFICIENCY\s+([+-]\s*\d+)\s+BONUS/i),
+            passivePerception: number(/(\d+)\s+PASSIVE PERCEPTION/i),
+            passiveInvestigation: number(/(\d+)\s+PASSIVE INVESTIGATION/i),
+            passiveInsight: number(/(\d+)\s+PASSIVE INSIGHT/i),
+            skills, savingThrows,
+            senses: sheet.match(/PASSIVE INSIGHT\s*\n([\s\S]*?)^SENSES\s*$/m)?.[1].trim().split(/\n/).filter(Boolean) ?? null,
+            languages: sheet.match(/^LANGUAGES\s*\n([^\n]+)\nPROFICIENCIES/m)?.[1].split(/,\s*/) ?? null
+        };
+        result.missing = Object.keys(result).filter(key => result[key] == null);
+        if (Object.keys(skills).length < 18) result.missing.push('skills');
+        if (Object.keys(savingThrows).length < 6) result.missing.push('savingThrows');
+        return result;
+    }
+
+    function inventorySnapshot(results, data, personal) {
+        const used = new Set();
+        return results.map(item => {
+            const matches = personal ? (data?.inventory || []).filter(entry =>
+                entry.definition?.name === item.name && !item.customized
+            ) : [];
+            const entry = matches.length === 1 && results.filter(row => row.name === item.name).length === 1
+                ? matches[0] : null;
+            const quantities = new Set(matches.map(match => match.quantity));
+            const quantity = item.quantity ?? (quantities.size === 1 ? matches[0].quantity : null);
+            const instanceId = item.instanceId ?? entry?.id ?? null;
+            // Fallback IDs distinguish rows within this export only.
+            let id = item.id;
+            for (let n = 2; used.has(id); n++) id = item.id + '--' + n;
+            used.add(id);
+            return { ...item, id, instanceId, quantity };
+        });
+    }
+
     function downloadItemExport(results, errors, opts) {
         downloadJSON(
             {
                 metadata: {
                     source: opts.sourceLabel,
+                    ...opts.identity,
+                    missingDescriptionCount: results.filter(item => !item.description).length,
+                    ...(opts.identity ? { missingQuantityCount: results.filter(item => item.quantity == null).length } : {}),
                     scriptVersion: SCRIPT_VERSION,
                     exportedAt: new Date().toISOString(),
                     pageUrl: location.href,
@@ -434,19 +522,18 @@
                 alert('D&D Beyond did not return the requested character. No file was saved.');
                 return;
             }
-            // Save the validated response exactly as received.
-            const blob = new Blob([result.text], { type: 'application/json;charset=utf-8' });
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = `ddb-character-${id}-${today()}.json`;
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
-
+            if (characterIdFromUrl() !== id) throw new Error('Character changed during export');
             const name = json.data.name || id;
-            setLabel(`✓ EXPORTED ${String(name).toUpperCase()}`);
+            const snapshot = sheetSnapshot(document.body.innerText);
+            downloadJSON({
+                ...json,
+                metadata: {
+                    ...json.metadata, source: 'D&D Beyond Character', scriptVersion: SCRIPT_VERSION,
+                    exportedAt: new Date().toISOString(), ...identity(json.data)
+                },
+                sheetSnapshot: snapshot
+            }, `ddb-character-${fileSafeName(name, id)}-${exportStamp()}.json`);
+            setLabel(snapshot.missing.length ? 'EXPORTED · PARTIAL SHEET' : `✓ EXPORTED ${String(name).toUpperCase()}`);
             console.log(`${LOG}: saved ${name} (${id}).`);
         }
 
@@ -1142,14 +1229,14 @@
 
         const exportOpts = {
             logPrefix: LOG,
-            sourceLabel: 'D&D Beyond Available Items',
+            sourceLabel: 'D&D Beyond Equipment Catalog',
             snapshotPrefix: 'ddb-loot-pool'
         };
 
         async function exportItems(setLabel) {
             if (loadMoreState().status === 'enabled') {
                 alert(
-                    'There are still more items available. Click LOAD ALL AVAILABLE ITEMS first.'
+                    'There are still more items available. Click LOAD ALL ITEMS first.'
                 );
                 return;
             }
@@ -1214,11 +1301,11 @@
 
         return {
             id: 'equipment',
-            title: 'Available Items',
+            title: 'Equipment Catalog',
             isAvailable: () => Boolean(getShop()) || typeFilterButtons().length > 0,
             actions: [
-                { key: 'load', label: 'LOAD ALL AVAILABLE ITEMS', color: '#b7282e', run: loadAllItems },
-                { key: 'export', label: 'EXPORT AVAILABLE ITEMS', color: '#246b39', run: exportItems }
+                { key: 'load', label: 'LOAD ALL ITEMS', color: '#b7282e', run: loadAllItems },
+                { key: 'export', label: 'EXPORT ITEM CATALOG', color: '#246b39', run: exportItems }
             ]
         };
     })();
@@ -1499,6 +1586,12 @@
             return { subtitle: text, rarity, metadata };
         }
 
+        function readQuantity(item) {
+            const input = item.querySelector('.ct-simple-quantity__input');
+            const value = input?.value?.trim();
+            return /^\d+$/.test(value) ? Number(value) : null;
+        }
+
         function extractItem(entry) {
             const { node: item, groupName, isContainer } = entry;
             const detail = item.querySelector('.ct-item-detail');
@@ -1567,6 +1660,9 @@
                 ddbUrl,
                 ddbSubtitle: subtitle,
                 ddbMetadata: metadata,
+                notes: notes || null,
+                quantity: readQuantity(item) ?? (isContainer ? 1 : null),
+                instanceId: item.getAttribute('data-inventory-id') || null,
                 container: isContainer ? null : groupName,
                 isContainer,
                 equipped: isEquipped(item, detail),
@@ -1592,7 +1688,21 @@
             const results = [];
             const errors = [];
 
+            const id = characterIdFromUrl();
+            let data = null;
+            function saveInventory() {
+                if (characterIdFromUrl() !== id) throw new Error('Character changed during export');
+                const items = inventorySnapshot(results, data, cfg.id === 'my-inventory');
+                downloadItemExport(items, errors, { ...exportOpts, identity: identity(data) });
+            }
+
             try {
+                if (id) {
+                    const response = await fetchCharacterService(`${CHARACTER_API}/v5/character/${id}`)
+                        .catch(() => null);
+                    throwIfAborted();
+                    if (response?.ok && String(response.json?.data?.id) === id) data = response.json.data;
+                }
                 setLabel(cfg.openingLabel);
                 await openCollapsedGroups();
 
@@ -1642,7 +1752,7 @@
                     await sleep(100);
                 }
 
-                downloadItemExport(results, errors, exportOpts);
+                saveInventory();
                 setLabel(`✓ EXPORTED ${results.length} ITEMS`);
                 console.log(
                     `${LOG}: Export complete. ` +
@@ -1650,7 +1760,7 @@
                 );
             } catch (error) {
                 if (isAbortError(error)) {
-                    if (results.length) downloadItemExport(results, errors, exportOpts);
+                    if (results.length) saveInventory();
                     setLabel(`Aborted · ${results.length} exported`);
                 } else {
                     throw error;
@@ -3367,7 +3477,9 @@
                     ? [record.sourceLabel]
                     : [],
                 tags: Array.isArray(def.tags) ? def.tags : [],
-                description: null,
+                description: def.description
+                    ? new DOMParser().parseFromString(def.description, 'text/html').body.textContent.trim()
+                    : null,
                 higherLevels: null,
                 ddbUrl: null,
                 ddbMetadata: [],
@@ -3581,7 +3693,7 @@
             let accessSourceUnresolvedCount = 0;
 
             if (!sheetRows.length) {
-                console.warn(
+                if (!exported.length) console.warn(
                     `${LOG}: No Character Spells tab rows found. ` +
                     'Select the Spells tab, then open Manage Spells before exporting.'
                 );
@@ -3738,7 +3850,7 @@
                 'The same access observed through multiple detection paths is merged into one route. Original sourceDetection is preserved; later paths may add additionalDetections and sheet action data.',
                 'Top-level ddbSheetAction and castingMode reflect the primary/base access only. Per-route actions live on accesses[].',
                 'Unresolved Manage Spells detection is not an access route. accesses[] is only seeded when sourceLabel or grantedByFeature identifies a real route.',
-                'sourceDetection character-json-supplemental means the spell was granted on the character but missing from Manage Spells. Those records have no scraped description.',
+                'sourceDetection character-json-supplemental means the spell was granted on the character but missing from Manage Spells. Descriptions may come from character JSON.',
                 'sourceDetection character-spells-tab means the spell was visible on the character sheet Spells tab but not in Manage Spells. It is granted magic, not a preparation candidate.',
                 'Trailing display artifacts such as Shillelagh* are normalized for matching; rawName keeps the original label.',
                 'If a JSON or Spells-tab grant matches multiple published versions of the same spell name and no book/source signal uniquely identifies one, that access is left unassigned.',
@@ -4006,8 +4118,15 @@
             throw new Error('Timed out expanding spell');
         }
 
+        function hasSheetSpells() {
+            return Boolean(document.querySelector('.ct-spells-spell'));
+        }
+
         function downloadSpellExport(results, errors, counts = {}) {
-            const date = today();
+            const who = fileSafeName(
+                characterContext?.characterName,
+                characterIdFromUrl() || 'character'
+            );
             const supplemental = results.filter(isJsonSupplemental);
             const sheetGranted = results.filter(isSheetGranted);
             const fromDom = results.filter(isManageSpellsSpell);
@@ -4017,8 +4136,10 @@
             downloadJSON(
                 {
                     metadata: {
-                        source: 'D&D Beyond Manage Spells',
+                        source: fromDom.length ? 'D&D Beyond Manage Spells' : 'D&D Beyond Character Spells',
+                        characterId: characterIdFromUrl(),
                         scriptVersion: SCRIPT_VERSION,
+                        characterName: characterContext?.characterName || null,
                         exportedAt: new Date().toISOString(),
                         pageUrl: location.href,
                         itemCount: results.length,
@@ -4043,7 +4164,7 @@
                     spells: results,
                     errors
                 },
-                `ddb-spell-pool-${date}.json`
+                `ddb-spell-pool-${who}-${exportStamp()}.json`
             );
         }
 
@@ -4056,11 +4177,6 @@
             }
 
             const total = getItemCount();
-            if (!total) {
-                alert('No D&D Beyond spells were found.');
-                return;
-            }
-
             shopCache = null;
             characterContext = null;
 
@@ -4145,6 +4261,14 @@
                 results.push(...sheetReconcile.added);
                 enrichSpellsFromJson(results, characterContext);
 
+                if (!results.length) {
+                    setLabel('NO SPELLS FOUND');
+                    alert(
+                        'No spells were found to export. Open the Spells tab so granted spells are visible.'
+                    );
+                    return;
+                }
+
                 downloadSpellExport(results, errors, {
                     domSpellCount: results.filter(isManageSpellsSpell).length,
                     supplementalGrantedSpellCount: supplemental.length,
@@ -4198,7 +4322,8 @@
         return {
             id: 'spells',
             title: 'Spells',
-            isAvailable: () => Boolean(getShop()),
+            isAvailable: () => Boolean(characterIdFromUrl() || getShop() || hasSheetSpells()),
+            isActionAvailable: key => key === 'load' ? Boolean(getShop()) : true,
             onMutation: () => { shopCache = null; },
             actions: [
                 { key: 'load', label: 'LOAD ALL SPELLS', color: '#b7282e', run: loadAllSpells },
@@ -4238,7 +4363,8 @@
             title: 'Spells',
             steps: [
                 'Select the Spells tab on the sheet first (granted spells are read from it).',
-                'Click Manage Spells.',
+                'For granted spells only, click EXPORT SPELLS directly. Character JSON also supplies item grants.',
+                'Click Manage Spells when the character has a spell list to load.',
                 SIDEBAR_TIP,
                 'Open Known Spells if you want the prepared budget captured.',
                 'Click LOAD ALL SPELLS, wait for ✓, then EXPORT SPELLS.'
@@ -4254,12 +4380,12 @@
             ]
         },
         {
-            title: 'Available Items',
+            title: 'Equipment Catalog (loot pool)',
             steps: [
-                'Go to the Inventory tab, click Manage Inventory, and open Add Items.',
+                'Go to the Inventory tab, click Manage Inventory, and select Add Items.',
                 SIDEBAR_TIP,
-                'Click LOAD ALL AVAILABLE ITEMS. It selects every item type, then pages through Load More.',
-                'Wait for the check mark, then click EXPORT AVAILABLE ITEMS.'
+                'Click LOAD ALL ITEMS. It selects every item type, then pages through Load More.',
+                'Wait for the check mark, then click EXPORT ITEM CATALOG.'
             ]
         },
         {
@@ -4979,6 +5105,10 @@
             }
             section.visible = available;
             section.el.style.display = available ? 'flex' : 'none';
+            for (const [key, button] of section.buttons) {
+                const show = !module.isActionAvailable || module.isActionAvailable(key);
+                button.style.display = available && show ? '' : 'none';
+            }
             if (available) anyVisible = true;
         }
         // The launcher stays on screen so the panel can be opened from any view.
