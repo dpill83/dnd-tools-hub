@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         DDB All-in-One Exporter
 // @namespace    http://tampermonkey.net/
-// @version      3.5.0
-// @description  One panel for D&D Beyond exports: full Character JSON, Equipment Shop (loot pool), My Inventory, Party Inventory, and Manage Spells. One JSON snapshot per export.
+// @version      3.5.1
+// @description  One panel for D&D Beyond exports: full Character JSON, Available Items, My Inventory, Party Inventory, and Manage Spells. One JSON snapshot per export.
 // @match        https://www.dndbeyond.com/characters/*
 // @run-at       document-idle
 // @grant        none
@@ -12,7 +12,7 @@
 
 /*
  * Combines:
- *   DDB Loot Pool Exporter v2.4      -> "Equipment Shop" section
+ *   DDB Loot Pool Exporter v2.4      -> "Available Items" section
  *   DDB My Inventory Exporter v1.0   -> "My Inventory" section
  *   DDB Party Inventory Exporter v1.0 -> "Party Inventory" section
  *   DDB Spell Pool Exporter v1.7     -> "Spells" section
@@ -23,13 +23,15 @@
  * v3.4: Inventory exports also detect attunement from custom item Notes.
  * v3.5: The panel starts as a small draggable launcher and keeps its open or
  * closed state across an export. Its position is remembered.
+ * v3.5.1: Available Items turns on every Add Items type filter before paging,
+ * so Load More runs without selecting each type by hand.
  * Disable the standalone scripts before enabling this one.
  */
 
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '3.5.0';
+    const SCRIPT_VERSION = '3.5.1';
     const PANEL_ID = 'ddb-aio-exporter-panel';
     const COLLAPSE_KEY = 'ddb-aio-exporter-collapsed';
     const POSITION_KEY = 'ddb-aio-exporter-position';
@@ -511,12 +513,120 @@
             return item.querySelector('.ddbc-collapsible__header');
         }
 
+        const ITEM_TYPE_FILTERS = new Set([
+            'ARMOR',
+            'POTION',
+            'RING',
+            'ROD',
+            'SCROLL',
+            'STAFF',
+            'WAND',
+            'WEAPON',
+            'WONDROUS',
+            'OTHER GEAR'
+        ]);
+
+        function exactHeading(label) {
+            const wanted = label.toLowerCase();
+            return [...document.querySelectorAll('h1, h2, h3, h4, h5, div, span, p, button')]
+                .find(el => {
+                    if (el.closest(`#${PANEL_ID}`)) return false;
+                    const text = normalizeText(el.textContent);
+                    return text && text.toLowerCase() === wanted && text.length < 40;
+                }) || null;
+        }
+
+        function typeFilterButtons() {
+            const heading = exactHeading('Filter By Type');
+            if (!heading) return [];
+            const stop = exactHeading('Filter By Source Category');
+            let node = heading.parentElement;
+            for (let depth = 0; depth < 8 && node && node !== document.body; depth++) {
+                const buttons = [...node.querySelectorAll('button')].filter(button => {
+                    const label = normalizeText(button.textContent);
+                    if (!label || !ITEM_TYPE_FILTERS.has(label.toUpperCase())) return false;
+                    if (!(heading.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+                        return false;
+                    }
+                    if (stop && !(stop.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_PRECEDING)) {
+                        return false;
+                    }
+                    return true;
+                });
+                if (buttons.length) return buttons;
+                node = node.parentElement;
+            }
+            return [];
+        }
+
+        function filterIsOn(button) {
+            const pressed = button.getAttribute('aria-pressed');
+            if (pressed === 'true') return true;
+            if (pressed === 'false') return false;
+            const checked = button.getAttribute('aria-checked');
+            if (checked === 'true') return true;
+            if (checked === 'false') return false;
+            const cls = `${button.className} ${button.parentElement?.className || ''}`;
+            if (/\b(selected|active|is-selected|is-active)\b/i.test(cls) && !/inactive/i.test(cls)) {
+                return true;
+            }
+            return null;
+        }
+
+        async function ensureAllTypeFilters(setLabel) {
+            const first = typeFilterButtons();
+            if (!first.length) return;
+            console.log(`${LOG}: type filters`, first.map(button => ({
+                label: normalizeText(button.textContent),
+                className: String(button.className).slice(0, 160),
+                pressed: button.getAttribute('aria-pressed'),
+                on: filterIsOn(button)
+            })));
+
+            const turnedOn = new Set();
+            for (let step = 0; step < ITEM_TYPE_FILTERS.size; step++) {
+                throwIfAborted();
+                const buttons = typeFilterButtons();
+                if (!buttons.length) break;
+                const states = buttons.map(filterIsOn);
+                const anyKnown = states.some(state => state !== null);
+                const listReady = getItemCount() > 0 || loadMoreState().status !== 'missing';
+                if (!anyKnown && listReady && turnedOn.size === 0) break;
+
+                const pending = buttons.find((button, index) => {
+                    const label = normalizeText(button.textContent).toUpperCase();
+                    if (turnedOn.has(label) || states[index] === true) return false;
+                    return true;
+                });
+                if (!pending) break;
+
+                setLabel('Selecting all item types...');
+                const label = normalizeText(pending.textContent).toUpperCase();
+                pending.click();
+                turnedOn.add(label);
+                await sleep(300);
+            }
+
+            if (!turnedOn.size) return;
+            const start = Date.now();
+            while (Date.now() - start < 8000) {
+                throwIfAborted();
+                if (getItemCount() > 0 || loadMoreState().status !== 'missing') return;
+                await sleep(200);
+            }
+            console.warn(`${LOG}: Item list did not appear after selecting type filters.`);
+        }
+
         function getLoadMoreButton() {
             const shop = getShop();
-            if (!shop) return null;
-            return [...shop.querySelectorAll('button')].find(button =>
-                button.textContent.trim().toLowerCase() === 'load more'
-            ) || null;
+            const roots = [shop, shop?.closest('.ct-sidebar'), shop?.parentElement].filter(Boolean);
+            for (const root of roots) {
+                const button = [...root.querySelectorAll('button')].find(button =>
+                    button.textContent.trim().toLowerCase() === 'load more'
+                );
+                if (button) return button;
+            }
+            return null;
         }
 
         function loadMoreState() {
@@ -939,6 +1049,7 @@
 
         async function loadAllItems(setLabel) {
             try {
+                await ensureAllTypeFilters(setLabel);
                 let previousCount = getItemCount();
                 let stallClicks = 0;
 
@@ -1031,14 +1142,14 @@
 
         const exportOpts = {
             logPrefix: LOG,
-            sourceLabel: 'D&D Beyond Equipment Shop',
+            sourceLabel: 'D&D Beyond Available Items',
             snapshotPrefix: 'ddb-loot-pool'
         };
 
         async function exportItems(setLabel) {
             if (loadMoreState().status === 'enabled') {
                 alert(
-                    'There are still more items available. Click LOAD ALL SHOP ITEMS first.'
+                    'There are still more items available. Click LOAD ALL AVAILABLE ITEMS first.'
                 );
                 return;
             }
@@ -1103,11 +1214,11 @@
 
         return {
             id: 'equipment',
-            title: 'Equipment Shop',
-            isAvailable: () => Boolean(getShop()),
+            title: 'Available Items',
+            isAvailable: () => Boolean(getShop()) || typeFilterButtons().length > 0,
             actions: [
-                { key: 'load', label: 'LOAD ALL SHOP ITEMS', color: '#b7282e', run: loadAllItems },
-                { key: 'export', label: 'EXPORT SHOP ITEMS', color: '#246b39', run: exportItems }
+                { key: 'load', label: 'LOAD ALL AVAILABLE ITEMS', color: '#b7282e', run: loadAllItems },
+                { key: 'export', label: 'EXPORT AVAILABLE ITEMS', color: '#246b39', run: exportItems }
             ]
         };
     })();
@@ -4143,11 +4254,12 @@
             ]
         },
         {
-            title: 'Equipment Shop (loot pool)',
+            title: 'Available Items',
             steps: [
-                'Go to the Inventory tab, click Manage Inventory, and open the add-items shop.',
+                'Go to the Inventory tab, click Manage Inventory, and open Add Items.',
                 SIDEBAR_TIP,
-                'Click LOAD ALL SHOP ITEMS, wait for ✓, then EXPORT SHOP ITEMS.'
+                'Click LOAD ALL AVAILABLE ITEMS. It selects every item type, then pages through Load More.',
+                'Wait for the check mark, then click EXPORT AVAILABLE ITEMS.'
             ]
         },
         {
