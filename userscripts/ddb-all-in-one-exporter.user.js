@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DDB All-in-One Exporter
 // @namespace    http://tampermonkey.net/
-// @version      3.6.2
+// @version      3.6.3
 // @description  One panel for D&D Beyond exports: full Character JSON, Equipment Catalog (loot pool), My Inventory, Party Inventory, and Manage Spells. One JSON snapshot per export.
 // @match        https://www.dndbeyond.com/characters/*
 // @run-at       document-idle
@@ -25,6 +25,7 @@
  * closed state across an export. Its position is remembered.
  * v3.6.0: Sheet snapshots, inventory details and JSON-only spell grants.
  * v3.6.2: Capture final abilities, maximum HP, displayed movement and tools.
+ * v3.6.3: Spell export appears only while the Spells tab or Manage Spells is open.
  * v3.6.1: Equipment Catalog selects every Add Items type filter before paging.
  * v3.5.1: Character and spell filenames include the character name and the
  * local export time. Spell export still runs when the only spells are
@@ -35,7 +36,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '3.6.2';
+    const SCRIPT_VERSION = '3.6.3';
     const PANEL_ID = 'ddb-aio-exporter-panel';
     const COLLAPSE_KEY = 'ddb-aio-exporter-collapsed';
     const POSITION_KEY = 'ddb-aio-exporter-position';
@@ -4135,7 +4136,9 @@
         }
 
         function hasSheetSpells() {
-            return Boolean(document.querySelector('.ct-spells-spell'));
+            return [...document.querySelectorAll('.ct-spells-spell')].some(row =>
+                row.getClientRects().length > 0
+            );
         }
 
         function downloadSpellExport(results, errors, counts = {}) {
@@ -4338,7 +4341,7 @@
         return {
             id: 'spells',
             title: 'Spells',
-            isAvailable: () => Boolean(characterIdFromUrl() || getShop() || hasSheetSpells()),
+            isAvailable: () => Boolean(getShop() || hasSheetSpells()),
             isActionAvailable: key => key === 'load' ? Boolean(getShop()) : true,
             onMutation: () => { shopCache = null; },
             actions: [
