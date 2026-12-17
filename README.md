@@ -41,13 +41,15 @@ To publish a release, update both `@version` and `SCRIPT_VERSION` in [the usersc
 
 ### Tetra-cube D&D tools (local copy)
 
-The hub includes a local copy of four D&D 5e tools from [Tetra-cube/Tetra-cube.github.io](https://github.com/Tetra-cube/Tetra-cube.github.io) in [tools/tetra-dnd/](tools/tetra-dnd/): **PC Options Reference** ([dnd-reference.html](tools/tetra-dnd/dnd-reference.html)), **Random Character Generator** ([dnd-char-gen.html](tools/tetra-dnd/dnd-char-gen.html)), **Magic Item Generator** ([dnd-magic-items.html](tools/tetra-dnd/dnd-magic-items.html)), and **Statblock Forge** ([dnd-statblock.html](tools/tetra-dnd/dnd-statblock.html)). They run locally; to update from upstream, replace the contents of `tools/tetra-dnd/` with a fresh copy of the `dnd` folder from the Tetra-cube repo.
+The hub includes the [PC Options Reference](tools/tetra-dnd/dnd-reference.html), [Random Character Generator](tools/tetra-dnd/dnd-char-gen.html), and [Magic Item Generator](tools/tetra-dnd/dnd-magic-items.html) from [Tetra-cube](https://github.com/Tetra-cube/Tetra-cube.github.io).
+
+The [Statblock Forge](tools/statblockforge/editor.html) and [Loot Forge](tools/lootforge/pack-builder.html) files are published from the [TableForge tools directory](https://github.com/dpill83/TableForge/tree/main/tools). Make source changes there and run its publisher to refresh this checkout. Legacy tool links still work. The existing Pages catalog and pack routes continue to use the same R2 and D1 bindings.
 
 ### Import the current 5etools Bestiary filter into Statblock Forge
 
 1. Install [the Violentmonkey userscript](tools/tetra-dnd/5etools-to-statblock-forge.user.js) in Violentmonkey.
 2. Open `https://5e.tools/bestiary.html`, set the desired filters and search, and wait for the monster list to finish loading. Click **Export to Statblock Forge** beside the filter/search controls. The script exports all current search results, not only the rows in the viewport. When all results are from Monster Manual (2025), the file is named `MM25.json`.
-3. Open [Statblock Forge](tools/tetra-dnd/dnd-statblock.html), click **Import monster catalog** (the collection icon in its toolbar), and choose the downloaded JSON file. Imported monsters appear in the **Preset** search and persist in that browser. Importing a new catalog replaces the previous imported 5etools catalog; browser-created custom presets remain separate.
+3. Open [Statblock Forge](tools/statblockforge/editor.html), click **Import monster catalog** (the collection icon in its toolbar), and choose the downloaded JSON file. Imported monsters appear in the **Preset** search and persist in that browser. Importing a new catalog replaces the previous imported 5etools catalog; browser-created custom presets remain separate.
 
 The file includes both Forge-ready presets and the original 5etools monster records so unusual source details remain available for review. Forge's display format does not cover every Bestiary field; compare a converted stat block with its original before using it in play.
 
@@ -55,7 +57,7 @@ The file includes both Forge-ready presets and the original 5etools monster reco
 
 Statblock Forge also loads the shared catalogs listed in [monster-catalogs/index.json](tools/tetra-dnd/js/JSON/monster-catalogs/index.json). The MM'25 catalog is stored in [monster-catalogs/MM25.json](tools/tetra-dnd/js/JSON/monster-catalogs/MM25.json), so anyone opening the same hosted copy of Forge can select those monsters without importing the file. Preset search labels show the catalog filename without `.json`, such as `Sahuagin Baron (MM25)`; the stat block name remains `Sahuagin Baron`. The original [custom-monsters.json](tools/tetra-dnd/js/JSON/custom-monsters.json) still loads alongside these catalogs. Browser-imported presets and browser-created custom presets remain available as well.
 
-To add another shared catalog, put a Statblock Forge catalog JSON file in `tools/tetra-dnd/js/JSON/monster-catalogs/` and add its filename to the `files` array in `index.json`. A static website cannot discover folder contents on its own, so the index is what tells Forge which files to load. The shared catalog files are served to every visitor who can access the hosted site.
+To add a shared catalog, put it in TableForge under `tools/statblockforge/site/js/JSON/monster-catalogs/`, add its filename to the `files` array in `index.json`, and republish the tools. The shared catalog files are served to every visitor who can access the hosted site.
 
 ---
 
@@ -258,4 +260,4 @@ The **Interactive Map** ([tools/interactive-map/](tools/interactive-map/)) uses 
 | [tools/songbook/](tools/songbook/) | global.css, ambience-sounds.css | theme.js, ambience-sounds.js, presets | YouTube music links, folders, export/import |
 | [tools/wagers-fortunes/](tools/wagers-fortunes/) | global.css, styles.css, wagers-fortunes.css | theme.js, wf-logic.js, seed-data.js, script.js | DM Builder, Run Game, Log, limiter, hint check, export JSON/CSV |
 | [tools/qbasic-editor/](tools/qbasic-editor/) | global.css, qbasic-editor.css | theme.js | Plain-text editor, autosave |
-| [tools/tetra-dnd/](tools/tetra-dnd/) (PC ref, char gen, magic items, Statblock Forge) | tetra-dnd/css (bootstrap, dnd-style, etc.) | tetra-dnd/js (jQuery, tool scripts) | Local copy from Tetra-cube; four HTML entry points |
+| [tools/tetra-dnd/](tools/tetra-dnd/) (PC reference, character generator, magic items, Statblock Forge) | tetra-dnd/css (bootstrap, dnd-style, etc.) | tetra-dnd/js (jQuery, tool scripts) | Tetra-cube tools and published Statblock Forge files |
