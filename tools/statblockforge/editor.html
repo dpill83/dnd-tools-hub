@@ -26,6 +26,7 @@
     <script src="js/statblock-dice.js"></script>
     <script src="js/statblock-spells.js"></script>
     <script src="js/statblock-hp.js"></script>
+    <script src="js/statblock-receipt.js"></script>
 
 </head>
 
@@ -37,17 +38,18 @@
             <div class="toolbar">
                 <input id="file-upload" type="file" hidden accept=".monster,.json,application/json" onchange="TryLoadFile();" aria-hidden="true" />
                 <input id="catalog-upload" type="file" hidden accept=".json,application/json" onchange="MonsterPresets.importCatalogFile(this.files[0]); this.value='';" aria-hidden="true" />
-                <div class="toolbar-row toolbar-actions">
+                <div id="toolbar-actions" class="toolbar-row toolbar-actions">
                     <button type="button" class="toolbar-btn-icon" onclick="TrySaveFile()" title="Save current statblock" aria-label="Save"><i class="bi bi-floppy"></i></button>
                     <button type="button" class="toolbar-btn-icon" onclick="document.getElementById('file-upload').click()" title="Load saved statblock" aria-label="Load"><i class="bi bi-upload"></i></button>
                     <button type="button" class="toolbar-btn-icon" onclick="document.getElementById('catalog-upload').click()" title="Import a filtered 5etools Bestiary catalog" aria-label="Import monster catalog"><i class="bi bi-collection"></i></button>
                     <button type="button" class="toolbar-btn-icon" onclick="OpenPasteJsonModal()" title="Paste JSON to load" aria-label="Paste JSON"><i class="bi bi-clipboard"></i></button>
                     <button type="button" class="toolbar-btn-icon" onclick="TryPrint()" title="Print" aria-label="Print"><i class="bi bi-printer"></i></button>
+                    <button type="button" class="toolbar-btn-icon" onclick="StatblockReceipt.open()" title="Print Statblock on a receipt printer" aria-label="Print Statblock"><i class="bi bi-receipt"></i></button>
                     <button type="button" class="toolbar-btn-icon" onclick="TryImage()" title="Export as PNG" aria-label="PNG"><i class="bi bi-image"></i></button>
                     <button type="button" class="toolbar-btn-icon" onclick="TryMarkdown()" title="View Markdown" aria-label="Markdown"><i class="bi bi-filetype-md"></i></button>
                     <button type="button" id="monster-refresh-button" class="toolbar-btn-icon" onclick="MonsterPresets.refreshList()" title="Refresh monster list from API" aria-label="Refresh list"><i class="bi bi-arrow-clockwise"></i></button>
                     <button type="button" id="monster-restore-default" class="toolbar-btn-icon" onclick="InputFunctions.RestoreDefaultPreset()" title="Restore default statblock" aria-label="Restore default"><i class="bi bi-arrow-counterclockwise"></i></button>
-                    <button type="button" id="monster-manage-presets" class="toolbar-btn-icon" onclick="MonsterPresets.openManagePresets()" title="Edit or remove custom presets" aria-label="Manage presets"><i class="bi bi-gear"></i></button>
+                    <button type="button" id="monster-manage-presets" class="toolbar-btn-icon" onclick="MonsterPresets.openManagePresets()" title="Settings and custom presets" aria-label="Settings"><i class="bi bi-gear"></i></button>
                 </div>
                 <div class="toolbar-row preset-group">
                     <div class="edition-toggle" role="group" aria-label="Rules edition for presets">
@@ -690,21 +692,25 @@
         </div>
     </div>
 
-    <!-- Manage custom presets modal (localStorage only) -->
+    <!-- Settings modal: toolbar labels and custom presets (localStorage only) -->
     <div class="modal fade" id="manage-presets-modal" tabindex="-1" aria-labelledby="manage-presets-title" aria-hidden="true">
         <div class="modal-dialog">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title" id="manage-presets-title">Manage custom presets</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <h5 class="modal-title" id="manage-presets-title">Settings</h5>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
                 </div>
                 <div class="modal-body">
+                    <h6>Toolbar</h6>
+                    <label for="toolbar-icons-only"><input id="toolbar-icons-only" type="checkbox" checked> Show icons only</label>
+                    <hr>
+                    <h6>Custom presets</h6>
                     <p class="text-muted small">Only presets you added in this browser are listed. To change file-based presets, edit <code>js/JSON/custom-monsters.json</code>.</p>
                     <div id="manage-presets-list"></div>
                     <p id="manage-presets-empty" class="text-muted small mb-0" style="display: none;">No custom presets in this browser.</p>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
                 </div>
             </div>
         </div>
@@ -769,6 +775,66 @@
             </div>
         </div>
     </div>
+    <!-- Receipt print preview. The iframe holds the receipt and is the only thing that prints. -->
+    <div class="modal fade" id="receipt-modal" tabindex="-1" aria-labelledby="receipt-title" aria-hidden="true">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="receipt-title">Print statblock receipt</h5>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                </div>
+                <div class="modal-body receipt-dialog">
+                    <form id="receipt-form" class="receipt-form">
+                        <label for="receipt-paper">Paper</label>
+                        <select id="receipt-paper" class="form-control form-control-sm"></select>
+                        <div id="receipt-custom" class="receipt-custom" hidden>
+                            <label for="receipt-page-width">Page width (mm)</label>
+                            <input id="receipt-page-width" type="number" class="form-control form-control-sm" min="40" max="120" step="0.5">
+                            <label for="receipt-margin">Side margin (mm)</label>
+                            <input id="receipt-margin" type="number" class="form-control form-control-sm" min="0" max="10" step="0.5">
+                        </div>
+                        <label for="receipt-page-length">Page length</label>
+                        <select id="receipt-page-length" class="form-control form-control-sm">
+                            <option value="printer">Set by printer</option>
+                            <option value="exact">Fit to receipt</option>
+                        </select>
+                        <p id="receipt-length-hint" class="text-muted small mb-0">In the print dialog, pick a receipt paper size such as “72mm x Receipt”. Use “Fit to receipt” to save a PDF.</p>
+                        <label for="receipt-text">Text size</label>
+                        <select id="receipt-text" class="form-control form-control-sm">
+                            <option value="small">Small</option>
+                            <option value="normal">Normal</option>
+                            <option value="large">Large</option>
+                        </select>
+                        <label class="receipt-check" for="receipt-hp"><input id="receipt-hp" type="checkbox"> HP checkboxes</label>
+                        <label for="receipt-hp-per-box">HP per box</label>
+                        <input id="receipt-hp-per-box" type="number" class="form-control form-control-sm" min="1" step="1" placeholder="Auto">
+                        <span class="receipt-label">Portrait: <span id="receipt-portrait-name">None</span></span>
+                        <div>
+                            <input id="receipt-portrait-file" type="file" accept="image/*" hidden aria-label="Portrait image">
+                            <button type="button" id="receipt-portrait-choose" class="btn btn-secondary btn-sm">Choose image</button>
+                            <button type="button" id="receipt-portrait-remove" class="btn btn-secondary btn-sm" hidden>Remove</button>
+                        </div>
+                        <label for="receipt-dpi">Portrait resolution</label>
+                        <select id="receipt-dpi" class="form-control form-control-sm">
+                            <option value="180">180 DPI</option>
+                            <option value="203">203 DPI</option>
+                            <option value="300">300 DPI</option>
+                        </select>
+                    </form>
+                    <div class="receipt-preview">
+                        <iframe id="receipt-frame" title="Receipt preview"></iframe>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <span id="receipt-error" class="text-danger small mr-auto" role="alert" hidden></span>
+                    <span id="receipt-length" class="text-muted small" aria-live="polite"></span>
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+                    <button type="button" class="btn btn-primary" id="receipt-print" disabled>Print</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div id="hp-tracker" class="hp-tracker" data-state="hidden">
         <button type="button" id="hp-tracker-tab" class="hp-tracker-tab" data-action="show" aria-label="Show HP tracker" title="HP tracker">
             <i class="bi bi-heart-pulse" aria-hidden="true"></i>
@@ -870,9 +936,23 @@
             var instructions = "TASK: Produce a single JSON object that is a valid .monster file for Statblock Forge.\n\nINPUT (one of):\n1) An image or markdown/text of a finished stat block → transcribe it.\n2) A cast-identity/v1 JSON object (from Adventure Forge Cast Viewer) → invent missing mechanics to fit rank/cr. Never contradict fixed, fixedText, or flags. Do not copy identity keys (schema, kind, rank, role, combatRole, look, base, ref, clone, fixed, fixedText, flags, edition) onto the output. Story role is flavor only — use combatRole if set, otherwise invent from kind + rank + base/cr. look may theme attacks and gear; do not add an Appearance trait. ref is a human pointer, never a monster id. base \"custom\" or \"none\" means invent, do not clone. flags no-legendary forbids legendary actions. rank is minion|standard|lieutenant|boss (lieutenant uses elite action-economy). Output .monster only.\n\nOUTPUT: Emit only valid JSON (no markdown code fence, no extra prose). The user will save it with a .monster extension and load it in the generator.\n\nSCHEMA: The JSON must match this shape. All keys must be present.\n\nTop-level (strings unless noted): name, size, type, tag, alignment, armorName, otherArmorDesc, hpText, speedDesc, customCr, legendariesDescription, lairDescription, lairDescriptionEnd, mythicDescription, regionalDescription, regionalDescriptionEnd, understandsBut, shortName, pluralName.\nNumbers: hitDice, shieldBonus, natArmorBonus, speed, burrowSpeed, climbSpeed, flySpeed, swimSpeed, strPoints, dexPoints, conPoints, intPoints, wisPoints, chaPoints, blindsight, darkvision, tremorsense, truesight, telepathy, cr, customProf, initiativeBonus (or null), separationPoint (or null). If the source prints Initiative +N (score), set initiativeBonus to N. Omit or null to auto: 2014 DEX modifier, 2024 DEX + proficiency.\nBooleans: hover, customHP, customSpeed, blind, isLegendary, isLair, isMythic, isRegional, doubleColumns.\n\nArrays (each element is an object):\n- properties, abilities, actions, bonusActions, reactions, legendaries, mythics, lairs, regionals: { \"name\": \"...\", \"desc\": \"...\" } (optional: \"note\")\n- languages: { \"name\": \"...\" } (optional: \"speaks\" boolean)\n- sthrows: { \"name\": \"str\"|\"dex\"|\"con\"|\"int\"|\"wis\"|\"cha\", \"order\": 0..5 }\n- skills: { \"name\": \"skill name\", \"stat\": \"str\"|\"dex\"|\"con\"|\"int\"|\"wis\"|\"cha\" } (optional: \"note\")\n- damagetypes, specialdamage: { \"name\": \"damage type\", \"note\": \"\", \"type\": \"v\"|\"r\"|\"i\" } (v=vulnerable, r=resistant, i=immune)\n- conditions: { \"name\": \"condition name\" }\n\nALLOWED VALUES:\n- size: tiny, small, medium, large, huge, gargantuan\n- type: aberration, beast, celestial, construct, dragon, elemental, fey, fiend, giant, humanoid, monstrosity, ooze, plant, undead\n- armorName (required; never empty): none, natural armor, mage armor, padded armor, leather armor, studded leather, hide armor, chain shirt, scale mail, breastplate, half plate, ring mail, chain mail, splint, plate, other\n\nARMOR CLASS (important):\n- armorName must always be one of the allowed values above. Never use \"\" or omit it.\n- Use a named armor type when the stat block parenthetical matches (e.g. \"leather armor\", not \"leather\").\n- shieldBonus: 1 if the stat block lists a shield, otherwise 0.\n- natArmorBonus: bonus beyond 10 + DEX mod + shield when armorName is \"natural armor\" (e.g. AC 15 with DEX +2 and no shield → natArmorBonus 3).\n- otherArmorDesc is only read when armorName is \"other\". Set it to the full Armor Class line as printed (e.g. \"13\", \"15 (natural armor)\", \"17 (half plate, shield)\"). Do not put AC only in otherArmorDesc with armorName empty.\n- AC with no parenthetical and equal to 10 + DEX modifier: armorName \"none\", otherArmorDesc \"10 (armor)\".\n- AC with no parenthetical but not equal to 10 + DEX (unusual fixed AC): armorName \"other\", otherArmorDesc set to the number only (e.g. \"13\").\n- AC with a parenthetical that is not a standard armor type: armorName \"other\", otherArmorDesc set to the full line (e.g. \"15 (natural armor)\").\n\nCOLUMNS (important):\n- doubleColumns: true if the source layout is two columns OR the creature is long (many traits/actions, legendary, lair, mythic, or regional). Otherwise false.\n- separationPoint: how many trait/action blocks go in the LEFT column before the rest go RIGHT. Do NOT default this to 1 — that leaves the left column nearly empty and the right overloaded.\n- Prefer \"separationPoint\": null so the generator auto-balances columns on load.\n- If you must set a number, use roughly half the trait count: floor((abilities + actions + bonusActions + reactions - 1 + legendaryItems + mythicItems + lairItems + regionalItems) / 2), where each *Items count is included only when that section is enabled (isLegendary / isMythic / isLair / isRegional), using array length or 1 if the array is empty but the section is on.\n\nEXAMPLE (minimal):\n{\"name\":\"Goblin\",\"size\":\"small\",\"type\":\"humanoid\",\"tag\":\"\",\"alignment\":\"neutral evil\",\"hitDice\":2,\"armorName\":\"leather armor\",\"shieldBonus\":1,\"natArmorBonus\":0,\"otherArmorDesc\":\"10 (armor)\",\"speed\":30,\"burrowSpeed\":0,\"climbSpeed\":0,\"flySpeed\":0,\"hover\":false,\"swimSpeed\":0,\"customHP\":false,\"customSpeed\":false,\"hpText\":\"7 (2d6)\",\"speedDesc\":\"30 ft.\",\"strPoints\":8,\"dexPoints\":14,\"conPoints\":10,\"intPoints\":10,\"wisPoints\":8,\"chaPoints\":8,\"blindsight\":0,\"blind\":false,\"darkvision\":60,\"tremorsense\":0,\"truesight\":0,\"telepathy\":0,\"cr\":0.25,\"customCr\":\"\",\"customProf\":2,\"isLegendary\":false,\"legendariesDescription\":\"\",\"isLair\":false,\"lairDescription\":\"\",\"lairDescriptionEnd\":\"\",\"isMythic\":false,\"mythicDescription\":\"\",\"isRegional\":false,\"regionalDescription\":\"\",\"regionalDescriptionEnd\":\"\",\"properties\":[],\"abilities\":[{\"name\":\"Nimble Escape\",\"desc\":\"The goblin can take the Disengage or Hide action as a bonus action on each of its turns.\"}],\"actions\":[{\"name\":\"Scimitar\",\"desc\":\"Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 5 (1d6 + 2) slashing damage.\"}],\"bonusActions\":[],\"reactions\":[],\"legendaries\":[],\"mythics\":[],\"lairs\":[],\"regionals\":[],\"sthrows\":[],\"skills\":[{\"name\":\"stealth\",\"stat\":\"dex\"}],\"damagetypes\":[],\"specialdamage\":[],\"conditions\":[],\"languages\":[{\"name\":\"Common\"},{\"name\":\"Goblin\"}],\"understandsBut\":\"\",\"shortName\":\"\",\"pluralName\":\"\",\"doubleColumns\":false,\"separationPoint\":null}";
             document.getElementById("ai-monster-instructions-text").value = instructions;
         })();
+        // Toolbar labels: each button's aria-label, shown by CSS when "Show icons only" is off
+        (function () {
+            var KEY = "statblock-toolbar-icons-only";
+            var toggle = document.getElementById("toolbar-icons-only");
+            function apply() {
+                document.getElementById("toolbar-actions").classList.toggle("show-labels", !toggle.checked);
+            }
+            try { toggle.checked = localStorage.getItem(KEY) !== "false"; } catch (e) { /* icons only */ }
+            apply();
+            toggle.addEventListener("change", function () {
+                apply();
+                try { localStorage.setItem(KEY, String(toggle.checked)); } catch (e) { /* not remembered */ }
+            });
+        })();
         // Sync aria-hidden with modal visibility so focused modal content is not hidden from assistive tech
         (function () {
-            var $modals = $("#paste-json-modal, #ai-monster-instructions-modal, #manage-presets-modal, #hp-adjust-modal, #hp-history-modal, #spell-detail-modal, #identity-picker-modal");
+            var $modals = $("#paste-json-modal, #ai-monster-instructions-modal, #manage-presets-modal, #hp-adjust-modal, #hp-history-modal, #spell-detail-modal, #identity-picker-modal, #receipt-modal");
             $modals.on("show.bs.modal", function () { this.setAttribute("aria-hidden", "false"); });
             $modals.on("hidden.bs.modal", function () { this.setAttribute("aria-hidden", "true"); });
         })();

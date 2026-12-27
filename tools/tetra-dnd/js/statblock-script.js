@@ -1197,7 +1197,7 @@ var FormFunctions = {
 // Keys are source-qualified: "srd:srd-2024_wererat", "srd:srd_wererat", "tob:wererat".
 var monsterPresetCache = (function () {
     var MEMORY = {};
-    var CACHE_KEY = "open5e-monster-cache-v2";
+    var CACHE_KEY = "open5e-monster-cache-v4";
     var TTL_MS = 7 * 24 * 60 * 60 * 1000;
     var MAX_ENTRIES = 100;
 
@@ -1243,6 +1243,11 @@ var monsterPresetCache = (function () {
 
     return { get: get, set: set, cacheId: cacheId };
 })();
+
+// Condition immunities that Open5e leaves blank, by creature key. Used only while its field is empty.
+var OPEN5E_MISSING_CONDITION_IMMUNITIES = {
+    "srd-2024_hydra": "blinded, charmed, deafened, frightened, stunned, unconscious"
+};
 
 // Map Open5e v2 creature JSON into the flat v1-like shape SetPreset expects.
 function normalizeOpen5eV2Creature(raw) {
@@ -1326,6 +1331,11 @@ function normalizeOpen5eV2Creature(raw) {
     if (raw.subtype) subtype = nestName(raw.subtype);
     else if (raw.subcategory) subtype = nestName(raw.subcategory);
 
+    // 2024 stat blocks list no armor type, and Open5e fills in "natural armor" for
+    // nearly every 2024 creature, so only trust armor_detail for other documents.
+    var is2024 = !!raw.document && raw.document.key === "srd-2024";
+    var armorDesc = (!is2024 && raw.armor_detail) ? raw.armor_detail : null;
+
     var traits = Array.isArray(raw.traits) ? raw.traits.map(function (t) {
         return { name: (t.name || "").trim(), desc: t.desc || "" };
     }) : [];
@@ -1342,7 +1352,7 @@ function normalizeOpen5eV2Creature(raw) {
         subtype: subtype,
         alignment: raw.alignment || "",
         armor_class: raw.armor_class,
-        armor_desc: null,
+        armor_desc: armorDesc,
         hit_points: raw.hit_points,
         hit_dice: raw.hit_dice || "1d8",
         speed: speed,
@@ -1362,7 +1372,7 @@ function normalizeOpen5eV2Creature(raw) {
         damage_vulnerabilities: ri.damage_vulnerabilities_display || "",
         damage_resistances: ri.damage_resistances_display || "",
         damage_immunities: ri.damage_immunities_display || "",
-        condition_immunities: ri.condition_immunities_display || "",
+        condition_immunities: ri.condition_immunities_display || OPEN5E_MISSING_CONDITION_IMMUNITIES[raw.key] || "",
         senses: buildSenses(),
         languages: langs,
         challenge_rating: raw.challenge_rating,
@@ -1773,10 +1783,10 @@ var GetVariablesFunctions = {
         // In case it's an unknown armor type
         if (mon.armorName == "other") {
             if (armorDescData)
-                mon.otherArmorDesc = armorDescData[0].includes("(") ? armorDescData :
+                mon.otherArmorDesc = armorDescData[0].includes("(") ? armorDescData.join(",") :
                     armorAcData + " (" + armorDescData + ")";
             else
-                mon.otherArmorDesc = armorAcData + " (unknown armor type)";
+                mon.otherArmorDesc = String(armorAcData);
 
             // Set the nat armor bonus for convenience- often the AC is for natural armor, but doesn't have it in the armor description
             let natArmorBonusCheck = armorAcData - MathFunctions.GetAC("none");

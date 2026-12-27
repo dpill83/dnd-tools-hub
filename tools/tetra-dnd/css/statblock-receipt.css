@@ -1,0 +1,210 @@
+/* Receipt document for thermal printers. Loaded only inside the receipt iframe, for both preview and
+   print. Everything is pure black on white: thermal heads have no grey. The @page rule is set from
+   js/statblock-receipt.js. */
+
+:root {
+    --page-width: 72mm;
+    --side-margin: 1mm;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    margin: 0;
+    padding: 0;
+    background: #fff;
+}
+
+/* The preview iframe is sized to its content; never clip pages on paper. */
+@media screen {
+    html {
+        overflow: hidden;
+    }
+}
+
+/* Local fonts only. Geometric precision keeps line breaks the same on screen and on paper. */
+.receipt {
+    width: var(--page-width);
+    margin: 0 auto;
+    padding: 1mm var(--side-margin) 0;
+    color: #000;
+    font-family: Arial, "Liberation Sans", Helvetica, sans-serif;
+    font-size: 8.5pt;
+    line-height: 1.2;
+    text-rendering: geometricPrecision;
+    overflow-wrap: anywhere;
+}
+
+/* Driver forms can be a hair narrower than their name. Print only: on screen this would tie the measured
+   height to the preview iframe's previous width. */
+@media print {
+    .receipt {
+        max-width: 100%;
+    }
+}
+
+.receipt.text-small {
+    font-size: 7.5pt;
+}
+
+.receipt.text-large {
+    font-size: 10pt;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+ul {
+    margin: 0;
+    padding: 0;
+    font-size: 1em;
+}
+
+.portrait {
+    display: block;
+    margin: 0 auto 1.5mm;
+    image-rendering: pixelated;
+}
+
+/* Heading */
+h1 {
+    font-size: 1.6em;
+    line-height: 1.1;
+}
+
+h2 {
+    font-weight: normal;
+    font-style: italic;
+}
+
+.rule {
+    border-top: 0.4mm solid #000;
+    margin: 1.2mm 0;
+}
+
+/* Checkboxes: hit points and spell slots */
+.box {
+    display: inline-block;
+    width: 3.2mm;
+    height: 3.2mm;
+    border: 0.25mm solid #000;
+}
+
+.hp-track {
+    border: 0.25mm solid #000;
+    padding: 1mm;
+    margin: 1.2mm 0;
+}
+
+.hp-track-head {
+    display: flex;
+    justify-content: space-between;
+}
+
+.hp-track-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1mm 2mm;
+    margin: 1mm 0;
+}
+
+.hp-group {
+    display: flex;
+    gap: 0.6mm;
+}
+
+.hp-track-note {
+    font-size: 0.88em;
+}
+
+.slots {
+    display: inline-flex;
+    gap: 0.6mm;
+    vertical-align: -0.5mm;
+}
+
+/* Armor class to challenge rating */
+.property-line {
+    padding-left: 1em;
+    text-indent: -1em;
+}
+
+.ac-init-line {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    column-gap: 2mm;
+    padding-left: 0;
+    text-indent: 0;
+}
+
+.property-line h4,
+.property-line p,
+.property-block h4,
+.property-block p {
+    display: inline;
+}
+
+.scores {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    text-align: center;
+}
+
+.score,
+.mod {
+    display: block;
+}
+
+.score {
+    font-weight: bold;
+}
+
+/* Traits, actions, legendary actions and the rest */
+.actions h3 {
+    margin: 2mm 0 0.6mm;
+    border-bottom: 0.4mm solid #000;
+    font-size: 1.2em;
+    text-transform: uppercase;
+    break-after: avoid;
+}
+
+.property-block {
+    margin-top: 0.9mm;
+}
+
+.property-block:empty,
+.actions br {
+    display: none;
+}
+
+.property-block h4 {
+    font-style: italic;
+}
+
+.legendary {
+    padding-left: 1em;
+    text-indent: -1em;
+}
+
+.legendary h4 {
+    font-style: normal;
+}
+
+.indent {
+    text-indent: 1em;
+}
+
+.reverse-indent:not(.property-block) {
+    padding-left: 1em;
+    text-indent: -1em;
+}
+
+ul {
+    padding-left: 3.5mm;
+}

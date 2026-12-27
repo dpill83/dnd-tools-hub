@@ -53,6 +53,10 @@ The [Statblock Forge](tools/statblockforge/editor.html) and [Loot Forge](tools/l
 
 The file includes both Forge-ready presets and the original 5etools monster records so unusual source details remain available for review. Forge's display format does not cover every Bestiary field; compare a converted stat block with its original before using it in play.
 
+### Print a statblock on a receipt printer
+
+Click **Print Statblock** (the receipt icon) in Statblock Forge to preview the current monster as a receipt, then print it from the browser's own dialog. Choose the receipt printer there, and a receipt-length paper size (`72mm x Receipt` on Star TSP100 printers). Leave **Page length** on **Set by printer** so the driver cuts after the last line; use **Fit to receipt** when saving a PDF. The paper presets cover 80 mm and 58 mm rolls, and **Custom** takes any width from 40 to 120 mm. A portrait is read from your computer, never uploaded, and kept until you reload the page.
+
 ### Shared monster catalogs
 
 Statblock Forge also loads the shared catalogs listed in [monster-catalogs/index.json](tools/tetra-dnd/js/JSON/monster-catalogs/index.json). The MM'25 catalog is stored in [monster-catalogs/MM25.json](tools/tetra-dnd/js/JSON/monster-catalogs/MM25.json), so anyone opening the same hosted copy of Forge can select those monsters without importing the file. Preset search labels show the catalog filename without `.json`, such as `Sahuagin Baron (MM25)`; the stat block name remains `Sahuagin Baron`. The original [custom-monsters.json](tools/tetra-dnd/js/JSON/custom-monsters.json) still loads alongside these catalogs. Browser-imported presets and browser-created custom presets remain available as well.
