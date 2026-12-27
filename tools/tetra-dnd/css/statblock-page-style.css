@@ -43,6 +43,19 @@
     font-size: 1.15em;
 }
 
+.toolbar-actions.show-labels .toolbar-btn-icon::after {
+    content: attr(aria-label);
+    margin-left: 0.4rem;
+    font-size: 0.85rem;
+    white-space: nowrap;
+}
+
+.toolbar-icons-only {
+    margin: 0;
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
 .toolbar-preset-label {
     margin: 0 0.25rem 0 0;
     font-weight: 500;
@@ -1041,11 +1054,6 @@
 }
 
 /* Receipt print dialog. The receipt itself is styled by statblock-receipt.css inside the iframe. */
-.toolbar-btn-receipt {
-    gap: 0.4rem;
-    white-space: nowrap;
-}
-
 .receipt-dialog {
     display: flex;
     gap: 1rem;

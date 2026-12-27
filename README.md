@@ -55,7 +55,7 @@ The file includes both Forge-ready presets and the original 5etools monster reco
 
 ### Print a statblock on a receipt printer
 
-Click **Print Statblock** in Statblock Forge to preview the current monster as a receipt, then print it from the browser's own dialog. Choose the receipt printer there, and a receipt-length paper size (`72mm x Receipt` on Star TSP100 printers). Leave **Page length** on **Set by printer** so the driver cuts after the last line; use **Fit to receipt** when saving a PDF. The paper presets cover 80 mm and 58 mm rolls, and **Custom** takes any width from 40 to 120 mm. A portrait is read from your computer, never uploaded, and kept until you reload the page.
+Click **Print Statblock** (the receipt icon) in Statblock Forge to preview the current monster as a receipt, then print it from the browser's own dialog. Choose the receipt printer there, and a receipt-length paper size (`72mm x Receipt` on Star TSP100 printers). Leave **Page length** on **Set by printer** so the driver cuts after the last line; use **Fit to receipt** when saving a PDF. The paper presets cover 80 mm and 58 mm rolls, and **Custom** takes any width from 40 to 120 mm. A portrait is read from your computer, never uploaded, and kept until you reload the page.
 
 ### Shared monster catalogs
 
