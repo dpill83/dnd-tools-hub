@@ -50,12 +50,6 @@
     white-space: nowrap;
 }
 
-.toolbar-icons-only {
-    margin: 0;
-    font-size: 0.85rem;
-    cursor: pointer;
-}
-
 .toolbar-preset-label {
     margin: 0 0.25rem 0 0;
     font-weight: 500;

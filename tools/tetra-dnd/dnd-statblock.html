@@ -48,9 +48,8 @@
                     <button type="button" class="toolbar-btn-icon" onclick="TryMarkdown()" title="View Markdown" aria-label="Markdown"><i class="bi bi-filetype-md"></i></button>
                     <button type="button" id="monster-refresh-button" class="toolbar-btn-icon" onclick="MonsterPresets.refreshList()" title="Refresh monster list from API" aria-label="Refresh list"><i class="bi bi-arrow-clockwise"></i></button>
                     <button type="button" id="monster-restore-default" class="toolbar-btn-icon" onclick="InputFunctions.RestoreDefaultPreset()" title="Restore default statblock" aria-label="Restore default"><i class="bi bi-arrow-counterclockwise"></i></button>
-                    <button type="button" id="monster-manage-presets" class="toolbar-btn-icon" onclick="MonsterPresets.openManagePresets()" title="Edit or remove custom presets" aria-label="Manage presets"><i class="bi bi-gear"></i></button>
+                    <button type="button" id="monster-manage-presets" class="toolbar-btn-icon" onclick="MonsterPresets.openManagePresets()" title="Settings and custom presets" aria-label="Settings"><i class="bi bi-gear"></i></button>
                 </div>
-                <label class="toolbar-icons-only" for="toolbar-icons-only"><input id="toolbar-icons-only" type="checkbox" checked> Show icons only</label>
                 <div class="toolbar-row preset-group">
                     <div class="edition-toggle" role="group" aria-label="Rules edition for presets">
                         <button type="button" id="edition-5e-btn" class="edition-toggle-btn" data-edition="2014" title="SRD 5.1 (2014)" aria-pressed="false">5e</button>
@@ -692,21 +691,25 @@
         </div>
     </div>
 
-    <!-- Manage custom presets modal (localStorage only) -->
+    <!-- Settings modal: toolbar labels and custom presets (localStorage only) -->
     <div class="modal fade" id="manage-presets-modal" tabindex="-1" aria-labelledby="manage-presets-title" aria-hidden="true">
         <div class="modal-dialog">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title" id="manage-presets-title">Manage custom presets</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <h5 class="modal-title" id="manage-presets-title">Settings</h5>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
                 </div>
                 <div class="modal-body">
+                    <h6>Toolbar</h6>
+                    <label for="toolbar-icons-only"><input id="toolbar-icons-only" type="checkbox" checked> Show icons only</label>
+                    <hr>
+                    <h6>Custom presets</h6>
                     <p class="text-muted small">Only presets you added in this browser are listed. To change file-based presets, edit <code>js/JSON/custom-monsters.json</code>.</p>
                     <div id="manage-presets-list"></div>
                     <p id="manage-presets-empty" class="text-muted small mb-0" style="display: none;">No custom presets in this browser.</p>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
                 </div>
             </div>
         </div>
