@@ -28,7 +28,6 @@ body {
 /* Local fonts only. Geometric precision keeps line breaks the same on screen and on paper. */
 .receipt {
     width: var(--page-width);
-    max-width: 100%;
     margin: 0 auto;
     padding: 1mm var(--side-margin) 0;
     color: #000;
@@ -37,6 +36,14 @@ body {
     line-height: 1.2;
     text-rendering: geometricPrecision;
     overflow-wrap: anywhere;
+}
+
+/* Driver forms can be a hair narrower than their name. Print only: on screen this would tie the measured
+   height to the preview iframe's previous width. */
+@media print {
+    .receipt {
+        max-width: 100%;
+    }
 }
 
 .receipt.text-small {
