@@ -26,6 +26,7 @@
     <script src="js/statblock-dice.js"></script>
     <script src="js/statblock-spells.js"></script>
     <script src="js/statblock-hp.js"></script>
+    <script src="js/statblock-receipt.js"></script>
 
 </head>
 
@@ -43,6 +44,7 @@
                     <button type="button" class="toolbar-btn-icon" onclick="document.getElementById('catalog-upload').click()" title="Import a filtered 5etools Bestiary catalog" aria-label="Import monster catalog"><i class="bi bi-collection"></i></button>
                     <button type="button" class="toolbar-btn-icon" onclick="OpenPasteJsonModal()" title="Paste JSON to load" aria-label="Paste JSON"><i class="bi bi-clipboard"></i></button>
                     <button type="button" class="toolbar-btn-icon" onclick="TryPrint()" title="Print" aria-label="Print"><i class="bi bi-printer"></i></button>
+                    <button type="button" class="toolbar-btn-icon toolbar-btn-receipt" onclick="StatblockReceipt.open()" title="Print this monster on a thermal receipt printer"><i class="bi bi-receipt" aria-hidden="true"></i> Print Statblock</button>
                     <button type="button" class="toolbar-btn-icon" onclick="TryImage()" title="Export as PNG" aria-label="PNG"><i class="bi bi-image"></i></button>
                     <button type="button" class="toolbar-btn-icon" onclick="TryMarkdown()" title="View Markdown" aria-label="Markdown"><i class="bi bi-filetype-md"></i></button>
                     <button type="button" id="monster-refresh-button" class="toolbar-btn-icon" onclick="MonsterPresets.refreshList()" title="Refresh monster list from API" aria-label="Refresh list"><i class="bi bi-arrow-clockwise"></i></button>
@@ -769,6 +771,66 @@
             </div>
         </div>
     </div>
+    <!-- Receipt print preview. The iframe holds the receipt and is the only thing that prints. -->
+    <div class="modal fade" id="receipt-modal" tabindex="-1" aria-labelledby="receipt-title" aria-hidden="true">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="receipt-title">Print statblock receipt</h5>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                </div>
+                <div class="modal-body receipt-dialog">
+                    <form id="receipt-form" class="receipt-form">
+                        <label for="receipt-paper">Paper</label>
+                        <select id="receipt-paper" class="form-control form-control-sm"></select>
+                        <div id="receipt-custom" class="receipt-custom" hidden>
+                            <label for="receipt-page-width">Page width (mm)</label>
+                            <input id="receipt-page-width" type="number" class="form-control form-control-sm" min="40" max="120" step="0.5">
+                            <label for="receipt-margin">Side margin (mm)</label>
+                            <input id="receipt-margin" type="number" class="form-control form-control-sm" min="0" max="10" step="0.5">
+                        </div>
+                        <label for="receipt-page-length">Page length</label>
+                        <select id="receipt-page-length" class="form-control form-control-sm">
+                            <option value="printer">Set by printer</option>
+                            <option value="exact">Fit to receipt</option>
+                        </select>
+                        <p id="receipt-length-hint" class="text-muted small mb-0">In the print dialog, pick a receipt paper size such as “72mm x Receipt”. Use “Fit to receipt” to save a PDF.</p>
+                        <label for="receipt-text">Text size</label>
+                        <select id="receipt-text" class="form-control form-control-sm">
+                            <option value="small">Small</option>
+                            <option value="normal">Normal</option>
+                            <option value="large">Large</option>
+                        </select>
+                        <label class="receipt-check" for="receipt-hp"><input id="receipt-hp" type="checkbox"> HP checkboxes</label>
+                        <label for="receipt-hp-per-box">HP per box</label>
+                        <input id="receipt-hp-per-box" type="number" class="form-control form-control-sm" min="1" step="1" placeholder="Auto">
+                        <span class="receipt-label">Portrait: <span id="receipt-portrait-name">None</span></span>
+                        <div>
+                            <input id="receipt-portrait-file" type="file" accept="image/*" hidden aria-label="Portrait image">
+                            <button type="button" id="receipt-portrait-choose" class="btn btn-secondary btn-sm">Choose image</button>
+                            <button type="button" id="receipt-portrait-remove" class="btn btn-secondary btn-sm" hidden>Remove</button>
+                        </div>
+                        <label for="receipt-dpi">Portrait resolution</label>
+                        <select id="receipt-dpi" class="form-control form-control-sm">
+                            <option value="180">180 DPI</option>
+                            <option value="203">203 DPI</option>
+                            <option value="300">300 DPI</option>
+                        </select>
+                    </form>
+                    <div class="receipt-preview">
+                        <iframe id="receipt-frame" title="Receipt preview"></iframe>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <span id="receipt-error" class="text-danger small mr-auto" role="alert" hidden></span>
+                    <span id="receipt-length" class="text-muted small" aria-live="polite"></span>
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+                    <button type="button" class="btn btn-primary" id="receipt-print" disabled>Print</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div id="hp-tracker" class="hp-tracker" data-state="hidden">
         <button type="button" id="hp-tracker-tab" class="hp-tracker-tab" data-action="show" aria-label="Show HP tracker" title="HP tracker">
             <i class="bi bi-heart-pulse" aria-hidden="true"></i>
@@ -872,7 +934,7 @@
         })();
         // Sync aria-hidden with modal visibility so focused modal content is not hidden from assistive tech
         (function () {
-            var $modals = $("#paste-json-modal, #ai-monster-instructions-modal, #manage-presets-modal, #hp-adjust-modal, #hp-history-modal, #spell-detail-modal, #identity-picker-modal");
+            var $modals = $("#paste-json-modal, #ai-monster-instructions-modal, #manage-presets-modal, #hp-adjust-modal, #hp-history-modal, #spell-detail-modal, #identity-picker-modal, #receipt-modal");
             $modals.on("show.bs.modal", function () { this.setAttribute("aria-hidden", "false"); });
             $modals.on("hidden.bs.modal", function () { this.setAttribute("aria-hidden", "true"); });
         })();

@@ -1039,3 +1039,52 @@
         display: none !important;
     }
 }
+
+/* Receipt print dialog. The receipt itself is styled by statblock-receipt.css inside the iframe. */
+.toolbar-btn-receipt {
+    gap: 0.4rem;
+    white-space: nowrap;
+}
+
+.receipt-dialog {
+    display: flex;
+    gap: 1rem;
+    text-align: left;
+}
+
+.receipt-form {
+    flex: 0 0 15rem;
+}
+
+.receipt-form label,
+.receipt-form .receipt-label {
+    display: block;
+    margin: 0.6rem 0 0.2rem;
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+}
+
+.receipt-form > label:first-child {
+    margin-top: 0;
+}
+
+.receipt-form .receipt-check {
+    margin-top: 0.9rem;
+}
+
+.receipt-preview {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 65vh;
+    overflow: auto;
+    padding: 1rem;
+    background: #e8e0d4;
+    border: 1px solid #a08b6e;
+    text-align: center;
+}
+
+.receipt-preview iframe {
+    display: inline-block;
+    border: 0;
+    background: #fff;
+}
